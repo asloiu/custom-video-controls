@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Custom Video Controls</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 40 40" focusable="false">
+            <defs>
+              <linearGradient id="brand-gradient" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#4f46e5"></stop>
+                <stop offset="1" stop-color="#7c3aed"></stop>
+              </linearGradient>
+            </defs>
+            <rect width="40" height="40" rx="11" fill="url(#brand-gradient)"></rect>
+            <path d="M16 12.5v15l12-7.5-12-7.5z" fill="#ffffff"></path>
+          </svg>
+        </div>
+        <div class="header-copy">
+          <h1>Custom Video Controls</h1>
+          <p class="subtitle">Shortcuts &amp; on-video bar</p>
+        </div>
+        <div class="header-toggle">
+          <span class="toggle-state" id="enabled-state">On</span>
+          <label class="switch" title="Enable or disable Custom Video Controls">
+            <input id="enabled-toggle" type="checkbox" role="switch" checked aria-label="Enable Custom Video Controls">
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          </label>
+        </div>
+      </header>
+
+      <section class="panel" aria-labelledby="interval-label">
+        <div class="panel-heading">
+          <label id="interval-label" for="seek-interval">Seek interval</label>
+          <span class="hint" aria-hidden="true">J / L</span>
+        </div>
+        <div class="select-wrap">
+          <select id="seek-interval" aria-describedby="interval-help">
+            <option value="1">1 second</option>
+            <option value="3">3 seconds</option>
+            <option value="5" selected>5 seconds</option>
+            <option value="10">10 seconds</option>
+          </select>
+          <svg class="chevron" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <path d="M5.5 7.5 10 12l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </div>
+        <p id="interval-help" class="help">J and L seek by 5 seconds while playing, or step frames while paused. The same interval is available on the video bar.</p>
+      </section>
+
+      <section class="panel" aria-labelledby="frame-label">
+        <div class="panel-heading">
+          <label id="frame-label" for="frame-step">Frame step</label>
+          <span class="hint" aria-hidden="true">On-video bar</span>
+        </div>
+        <div class="select-wrap">
+          <select id="frame-step" aria-describedby="frame-help">
+            <option value="1" selected>1 frame</option>
+            <option value="5">5 frames</option>
+            <option value="10">10 frames</option>
+            <option value="15">15 frames</option>
+            <option value="30">30 frames</option>
+          </select>
+          <svg class="chevron" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <path d="M5.5 7.5 10 12l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </div>
+        <p id="frame-help" class="help">Frame buttons and the frame selector on the video bar step by 1 frame.</p>
+      </section>
+
+      <section class="shortcuts" aria-labelledby="shortcuts-title">
+        <div class="section-heading">
+          <h2 id="shortcuts-title">Shortcuts</h2>
+          <span class="status" id="status" role="status" aria-live="polite"></span>
+        </div>
+        <ul class="shortcut-list">
+          <li class="shortcut-row">
+            <kbd>J</kbd>
+            <span class="shortcut-copy">
+              <span class="shortcut-name">Backward</span>
+              <span class="shortcut-detail" id="rewind-detail">Back 5 seconds playing · 1 frame paused</span>
+            </span>
+          </li>
+          <li class="shortcut-row">
+            <kbd>K</kbd>
+            <span class="shortcut-copy">
+              <span class="shortcut-name">Play / Pause</span>
+              <span class="shortcut-detail">Toggle playback</span>
+            </span>
+          </li>
+          <li class="shortcut-row">
+            <kbd>L</kbd>
+            <span class="shortcut-copy">
+              <span class="shortcut-name">Forward</span>
+              <span class="shortcut-detail" id="forward-detail">Forward 5 seconds playing · 1 frame paused</span>
+            </span>
+          </li>
+          <li class="shortcut-row">
+            <kbd>P</kbd>
+            <span class="shortcut-copy">
+              <span class="shortcut-name">Pan / drag video</span>
+              <span class="shortcut-detail">Toggle grab mode · double-click to reset</span>
+            </span>
+          </li>
+          <li class="shortcut-row">
+            <kbd>←</kbd>
+            <span class="shortcut-copy">
+              <span class="shortcut-name">Previous event / step back</span>
+              <span class="shortcut-detail" id="frame-back-detail">Previous event · Back 1 frame fallback</span>
+            </span>
+          </li>
+          <li class="shortcut-row">
+            <kbd>→</kbd>
+            <span class="shortcut-copy">
+              <span class="shortcut-name">Next event / step forward</span>
+              <span class="shortcut-detail" id="frame-forward-detail">Next event · Forward 1 frame fallback</span>
+            </span>
+          </li>
+        </ul>
+        <p class="shortcut-note">Arrow keys click the previous/next event play button when an event panel is present; otherwise they step frames. Frame navigation buttons appear on the video control bar.</p>
+      </section>
+
+      <footer class="footer">
+        <span class="dot" aria-hidden="true"></span>
+        <span>Saves automatically and applies to open tabs. Shortcuts are ignored while typing.</span>
+      </footer>
+    </main>
+
+    <script src="settings.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

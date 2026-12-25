@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Custom Video Controls — Test Page</title>
+    <link rel="stylesheet" href="demo.css">
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">Extension test page</p>
+        <h1>Custom Video Controls</h1>
+        <p class="lede">
+          Load the extension, then use the five-button control bar, the <kbd>←</kbd>/<kbd>→</kbd> keys (event navigation when an event panel is present, otherwise frame stepping), or try <kbd>J</kbd>/<kbd>L</kbd> (seek while playing, step frames while paused), <kbd>K</kbd> (play/pause), and <kbd>P</kbd> (grab/drag the video).
+          This page also listens for those keys so you can confirm the extension blocks conflicting site shortcuts.
+        </p>
+      </header>
+
+      <section class="card video-card" aria-labelledby="video-title">
+        <div class="card-heading">
+          <div>
+            <h2 id="video-title">Main video</h2>
+            <p class="muted">Use the five-button bar for playback, seeking, and frame stepping. Press ←/→ to navigate event play buttons when an event panel is present, or to step frames otherwise; J/L seek while playing and step frames while paused; K toggles play/pause; P toggles grab mode so you can drag the video around.</p>
+          </div>
+          <span class="pill" id="video-state">Paused</span>
+        </div>
+        <video id="main-video" controls preload="metadata" playsinline>
+          <source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4">
+          Your browser does not support HTML5 video.
+        </video>
+        <div class="video-meta">
+          <span id="video-time">0.0s / 0.0s</span>
+          <span>Change the seek interval and frame step from either the extension popup or the control bar.</span>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="custom-controls-title">
+        <div class="card-heading">
+          <div>
+            <h2 id="custom-controls-title">Custom player controls replacement test</h2>
+            <p class="muted">This simulates a site with its own custom control buttons. The extension should hide the original Undo/Skip back/Play/Skip forward/Redo buttons and place its five-button bar exactly over them, while leaving the timecode and fullscreen buttons visible.</p>
+          </div>
+        </div>
+        <div class="custom-player">
+          <video id="custom-video" controls preload="metadata" playsinline>
+            <source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4">
+            Your browser does not support HTML5 video.
+          </video>
+          <div class="custom-player-controls" role="toolbar" aria-label="Original player controls">
+            <span class="custom-player-time">0:00 / 0:00</span>
+            <div class="custom-player-center">
+              <button type="button" aria-label="Undo">↺</button>
+              <button type="button" aria-label="Skip back">◁|</button>
+              <button type="button" aria-label="Play">▶</button>
+              <button type="button" aria-label="Skip forward">|▷</button>
+              <button type="button" aria-label="Redo">↻</button>
+            </div>
+            <button type="button" aria-label="Fullscreen">⛶</button>
+          </div>
+        </div>
+        <p class="muted small">Turn the extension off in the popup to see the original buttons return.</p>
+      </section>
+
+      <section class="card" aria-labelledby="bar-title">
+        <h2 id="bar-title">Five-button control bar</h2>
+        <p class="muted">The extension hides native video controls and adds its own five-button bar. When a site's original custom controls are detected, the extension hides those buttons and places its bar exactly over them.</p>
+        <ul class="check-list">
+          <li>Click <strong>Play/Pause</strong> and watch the icon/label switch and the state pill above.</li>
+          <li>Click <strong>Undo/Rewind</strong> / <strong>Redo/Forward</strong> to seek by the selected seek interval (1s, 3s, 5s, or 10s).</li>
+          <li>Use <strong>Skip back</strong> / <strong>Skip forward</strong> or the keyboard <kbd>←</kbd>/<kbd>→</kbd> keys (when no event panel is present) to step by the frame step selected in the bar selector or popup (1, 5, 10, 15, or 30 frames). On a page with an event panel, <kbd>←</kbd>/<kbd>→</kbd> click the previous/next event play button instead.</li>
+          <li>Change the frame step or seek interval from the selectors next to the five buttons or from the popup, and confirm the bar selectors, Undo/Redo and Skip labels, and popup shortcut details stay in sync without a reload.</li>
+          <li>Press <strong>J</strong>/<strong>L</strong>: while playing they seek by the selected seek interval; while paused they step by the selected frame step. Press <strong>K</strong> to toggle play/pause.</li>
+          <li>Press <strong>P</strong> to toggle grab mode, then click and drag the video freely while the control bar stays static and visible. Press <strong>P</strong> again to exit and reset the video to its default position; double-click the video while in grab mode to reset it without exiting.</li>
+        </ul>
+        <div class="fullscreen-actions">
+          <button type="button" id="fullscreen-container">Fullscreen container</button>
+          <button type="button" id="fullscreen-video">Fullscreen video</button>
+        </div>
+      </section>
+
+      <div class="grid">
+        <section class="card" aria-labelledby="typing-title">
+          <h2 id="typing-title">Typing test</h2>
+          <p class="muted">Type <code>j</code>, <code>k</code>, and <code>l</code>, or press <kbd>←</kbd>/<kbd>→</kbd>, in these fields. The video should not react.</p>
+
+          <label for="demo-input">Text input</label>
+          <input id="demo-input" type="text" placeholder="Type j, k, l here" autocomplete="off">
+
+          <label for="demo-textarea">Textarea</label>
+          <textarea id="demo-textarea" rows="2" placeholder="Type j, k, l here"></textarea>
+
+          <label id="editable-label">Contenteditable</label>
+          <div id="demo-editable" class="editable" contenteditable="true" role="textbox" aria-labelledby="editable-label">Type j, k, l here</div>
+        </section>
+
+        <section class="card" aria-labelledby="conflict-title">
+          <h2 id="conflict-title">Site shortcut conflict test</h2>
+          <p class="muted">This page has its own capture-phase J/K/L handler. It should stay at zero while the extension handles the keys.</p>
+          <div class="counter" id="page-shortcut-count">0</div>
+          <p class="muted small">Page-level J/K/L shortcuts handled</p>
+
+          <div class="divider"></div>
+
+          <h3>No-video check</h3>
+          <p class="muted small">
+            Open the <a href="no-video.html">no-video test page</a> and press J/K/L. The extension should do nothing and
+            log no errors.
+          </p>
+
+          <h3>Event panel check</h3>
+          <p class="muted small">
+            Open the <a href="events.html">event panel test page</a> and press <kbd>←</kbd>/<kbd>→</kbd> to click the
+            previous/next event play button.
+          </p>
+        </section>
+      </div>
+
+      <section class="card" aria-labelledby="iframe-title">
+        <div class="card-heading">
+          <div>
+            <h2 id="iframe-title">Iframe test</h2>
+            <p class="muted">The iframe video gets its own five-button bar. Click inside the frame, use the bar or press J/K/L, and check its status line.</p>
+          </div>
+        </div>
+        <iframe src="frame.html" title="Iframe video test"></iframe>
+      </section>
+
+      <footer class="footer">
+        <p>Demo video: MDN Web Docs CC0 sample. Internet access is required for the sample video.</p>
+      </footer>
+    </main>
+    <script src="demo.js"></script>
+  </body>
+</html>

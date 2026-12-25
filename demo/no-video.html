@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>No-video test — Custom Video Controls</title>
+    <link rel="stylesheet" href="demo.css">
+  </head>
+  <body>
+    <main class="page narrow-page">
+      <header class="hero">
+        <p class="eyebrow">Extension test page</p>
+        <h1>No-video test</h1>
+        <p class="lede">
+          This page has no video, so no control bar should appear. Press <kbd>J</kbd>, <kbd>K</kbd>, or <kbd>L</kbd>.
+          The extension should do nothing, throw no errors, and leave the page-level shortcut handler below to count
+          the keys.
+        </p>
+      </header>
+
+      <section class="card" aria-labelledby="no-video-title">
+        <h2 id="no-video-title">Page-level shortcut handler</h2>
+        <p class="muted">The counter should increase when you press J, K, or L outside the text field, and no bottom control bar should appear.</p>
+        <div class="counter" id="page-shortcut-count">0</div>
+        <p class="muted small">Page-level J/K/L shortcuts handled</p>
+
+        <div class="divider"></div>
+
+        <label for="no-video-input">Typing check</label>
+        <input id="no-video-input" type="text" placeholder="Type j, k, l here" autocomplete="off">
+        <p class="muted small">Typing in this field should not change the counter.</p>
+      </section>
+
+      <footer class="footer">
+        <p><a href="index.html">Back to the main test page</a></p>
+      </footer>
+    </main>
+    <script src="demo.js"></script>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Iframe video test</title>
+    <link rel="stylesheet" href="demo.css">
+  </head>
+  <body>
+    <main class="page frame-page">
+      <section class="card video-card" aria-labelledby="frame-video-title">
+        <div class="card-heading">
+          <div>
+            <h2 id="frame-video-title">Iframe video</h2>
+            <p class="muted">Use the five-button bar or click inside this frame and press J/K/L.</p>
+          </div>
+          <span class="pill" id="video-state">Paused</span>
+        </div>
+        <video id="main-video" controls preload="metadata" playsinline>
+          <source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4">
+          Your browser does not support HTML5 video.
+        </video>
+        <div class="video-meta">
+          <span id="video-time">0.0s / 0.0s</span>
+          <span>Frame document — five-button bar appears here too</span>
+        </div>
+      </section>
+    </main>
+    <script src="demo.js"></script>
+  </body>
+</html>

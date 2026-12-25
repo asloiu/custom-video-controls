@@ -1,0 +1,12 @@
+{
+  "name": "custom-video-controls",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chrome extension that adds a bottom in-player control bar, frame stepping, and J, K, and L shortcuts for HTML5 video.",
+  "scripts": {
+    "test": "node --test tests/settings.test.js tests/content.test.js tests/popup.test.js tests/overlay.test.js tests/main-world.test.js tests/manifest.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

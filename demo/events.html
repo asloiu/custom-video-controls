@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Custom Video Controls — Event Panel Test</title>
+    <link rel="stylesheet" href="demo.css">
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">Manual test</p>
+        <h1>Event panel navigation</h1>
+        <p class="lede">
+          Press <kbd>←</kbd>/<kbd>→</kbd> to move through the event rows below. Each row has a play button next to Edit and
+          Delete, like the event panel on the target site. The extension should click the previous/next play button, and
+          the video should jump to that event's timestamp. At the first or last event the arrow key should do nothing
+          instead of stepping frames.
+        </p>
+      </header>
+
+      <section class="card video-card" aria-labelledby="video-title">
+        <div class="card-heading">
+          <div>
+            <h2 id="video-title">Event video</h2>
+            <p class="muted">The active event is marked with the <code>active</code> class and <code>aria-current</code>.</p>
+          </div>
+          <span class="pill" id="event-status">Active: Event 1</span>
+        </div>
+        <video id="event-video" controls preload="metadata" playsinline>
+          <source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4">
+          Your browser does not support HTML5 video.
+        </video>
+        <div class="video-meta">
+          <span id="event-time">0.0s / 0.0s</span>
+          <span>Click an event or use the arrow keys.</span>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="events-title">
+        <div class="card-heading">
+          <div>
+            <h2 id="events-title">Events</h2>
+            <p class="muted">Each row has a left play icon and a right play button next to Edit and Delete.</p>
+          </div>
+        </div>
+        <div class="event-panel" id="event-panel" role="list" aria-label="Event play buttons">
+          <div class="event-row active" role="listitem" aria-current="true">
+            <button type="button" class="event-play-left" aria-label="Play Event 1">▶</button>
+            <span class="event-play-label">Event 1</span>
+            <span class="event-play-time">0:00</span>
+            <div class="event-actions">
+              <button type="button" class="event-play" data-time="0" data-label="Event 1" aria-label="Play Event 1">▶</button>
+              <button type="button" class="event-edit" aria-label="Edit Event 1">✎</button>
+              <button type="button" class="event-delete" aria-label="Delete Event 1">🗑</button>
+            </div>
+          </div>
+          <div class="event-row" role="listitem">
+            <button type="button" class="event-play-left" aria-label="Play Event 2">▶</button>
+            <span class="event-play-label">Event 2</span>
+            <span class="event-play-time">0:05</span>
+            <div class="event-actions">
+              <button type="button" class="event-play" data-time="5" data-label="Event 2" aria-label="Play Event 2">▶</button>
+              <button type="button" class="event-edit" aria-label="Edit Event 2">✎</button>
+              <button type="button" class="event-delete" aria-label="Delete Event 2">🗑</button>
+            </div>
+          </div>
+          <div class="event-row" role="listitem">
+            <button type="button" class="event-play-left" aria-label="Play Event 3">▶</button>
+            <span class="event-play-label">Event 3</span>
+            <span class="event-play-time">0:10</span>
+            <div class="event-actions">
+              <button type="button" class="event-play" data-time="10" data-label="Event 3" aria-label="Play Event 3">▶</button>
+              <button type="button" class="event-edit" aria-label="Edit Event 3">✎</button>
+              <button type="button" class="event-delete" aria-label="Delete Event 3">🗑</button>
+            </div>
+          </div>
+          <div class="event-row" role="listitem">
+            <button type="button" class="event-play-left" aria-label="Play Event 4">▶</button>
+            <span class="event-play-label">Event 4</span>
+            <span class="event-play-time">0:15</span>
+            <div class="event-actions">
+              <button type="button" class="event-play" data-time="15" data-label="Event 4" aria-label="Play Event 4">▶</button>
+              <button type="button" class="event-edit" aria-label="Edit Event 4">✎</button>
+              <button type="button" class="event-delete" aria-label="Delete Event 4">🗑</button>
+            </div>
+          </div>
+          <div class="event-row" role="listitem">
+            <button type="button" class="event-play-left" aria-label="Play Event 5">▶</button>
+            <span class="event-play-label">Event 5</span>
+            <span class="event-play-time">0:20</span>
+            <div class="event-actions">
+              <button type="button" class="event-play" data-time="20" data-label="Event 5" aria-label="Play Event 5">▶</button>
+              <button type="button" class="event-edit" aria-label="Edit Event 5">✎</button>
+              <button type="button" class="event-delete" aria-label="Delete Event 5">🗑</button>
+            </div>
+          </div>
+        </div>
+        <p class="muted small" id="event-click-log">No button clicked yet.</p>
+        <p class="muted small">Click a right-side play button first to see the active state move, or use <kbd>←</kbd>/<kbd>→</kbd> directly.</p>
+      </section>
+
+      <footer class="footer">
+        <p>Demo video: MDN Web Docs CC0 sample. Internet access is required for the sample video.</p>
+        <p><a href="index.html">Back to the main demo</a></p>
+      </footer>
+    </main>
+    <script src="events.js"></script>
+  </body>
+</html>
