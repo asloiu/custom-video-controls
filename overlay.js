@@ -796,7 +796,7 @@
 
       const host = document.createElement("cvc-overlay");
       host.setAttribute("data-cvc-overlay", "");
-      host.setAttribute("data-cvc-version", "1.0.21");
+      host.setAttribute("data-cvc-version", "1.0.35");
       for (const [property, value] of Object.entries(HOST_STYLE)) {
         host.style.setProperty(property, value, "important");
       }

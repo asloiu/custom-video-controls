@@ -194,7 +194,11 @@ test("Arrow keys click the previous and next event play buttons when an event pa
       className: `event-play${active ? " active" : ""}`,
       textContent: `${label} ${time}`,
     });
-    button.click = () => clicked.push(label);
+    button.click = () => {
+      clicked.push(label);
+      const [minutes, seconds] = time.split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
     panel.appendChild(button);
     return button;
   };
@@ -202,22 +206,215 @@ test("Arrow keys click the previous and next event play buttons when an event pa
   makeEventButton("Event 2", "00:20", true);
   makeEventButton("Event 3", "00:30");
   document.root.appendChild(panel);
-  const video = makeVideo(document, { currentTime: 0, duration: 60, paused: true });
+  const video = makeVideo(document, { currentTime: 20, duration: 60, paused: true });
   const harness = createHarness({ document, videos: [video] });
 
   const rightEvent = harness.press("ArrowRight", "ArrowRight");
   assert.equal(rightEvent.defaultPrevented, true);
   assert.deepEqual(clicked, ["Event 3"]);
-  assert.equal(video.currentTime, 0);
+  assert.equal(video.currentTime, 30);
   assert.equal(video.pauseCalls, 0);
 
   const leftEvent = harness.press("ArrowLeft", "ArrowLeft");
   assert.equal(leftEvent.defaultPrevented, true);
   assert.deepEqual(clicked, ["Event 3", "Event 2"]);
-  assert.equal(video.currentTime, 0);
+  assert.equal(video.currentTime, 20);
 });
 
-test("Arrow keys determine the active event from timestamps when no active class is present", () => {
+test("I key clicks the Edit button for the currently selected action tag", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const edited = [];
+  const played = [];
+  const times = ["00:10", "00:20", "00:30"];
+  const video = makeVideo(document, { currentTime: 20, duration: 60, paused: true });
+  for (let index = 0; index < times.length; index += 1) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      played.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    edit.click = () => edited.push(`row-${index + 1}`);
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  document.root.appendChild(panel);
+  const harness = createHarness({ document, videos: [video] });
+
+  const editEvent = harness.press("KeyI", "i");
+  assert.equal(editEvent.defaultPrevented, true);
+  assert.equal(editEvent.propagationStopped, true);
+  assert.deepEqual(edited, ["row-2"]);
+  assert.deepEqual(played, []);
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(played, ["row-3"]);
+  harness.press("KeyI", "i");
+  assert.deepEqual(edited, ["row-2", "row-3"]);
+
+  video.currentTime = 10;
+  harness.press("KeyI", "i");
+  assert.deepEqual(edited, ["row-2", "row-3", "row-1"]);
+});
+
+test("I key does nothing when no event edit button is available", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "event-list" });
+  const button = new FakeElement("BUTTON", document, { className: "event-play", textContent: "Event 1 00:10" });
+  button.click = () => {};
+  panel.appendChild(button);
+  document.root.appendChild(panel);
+  const video = makeVideo(document, { currentTime: 10, duration: 60, paused: true });
+  const harness = createHarness({ document, videos: [video] });
+
+  const editEvent = harness.press("KeyI", "i");
+  assert.equal(editEvent.defaultPrevented, false);
+  assert.equal(editEvent.propagationStopped, false);
+});
+
+test("I and D keys do not trigger editing or deleting while typing in an input", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const edited = [];
+  const deleted = [];
+  const outer = new FakeElement("DIV", document, {
+    className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+    textContent: "Event 1 00:10",
+  });
+  outer.setAttribute("data-event-index", "0");
+  const row = new FakeElement("DIV", document, { className: "flex items-center gap-3 border-b px-4 py-3", textContent: "Event 1 00:10" });
+  const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+  const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+  const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+  edit.click = () => edited.push("row-1");
+  const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+  remove.click = () => deleted.push("row-1");
+  actions.appendChild(play);
+  actions.appendChild(edit);
+  actions.appendChild(remove);
+  row.appendChild(actions);
+  outer.appendChild(row);
+  panel.appendChild(outer);
+  document.root.appendChild(panel);
+  const input = new FakeElement("INPUT", document, { type: "text" });
+  document.root.appendChild(input);
+  document.activeElement = input;
+  const video = makeVideo(document, { currentTime: 10, duration: 60, paused: true });
+  const harness = createHarness({ document, videos: [video], activeElement: input });
+
+  const editEvent = harness.press("KeyI", "i", { target: input });
+  assert.equal(editEvent.defaultPrevented, false);
+  assert.deepEqual(edited, []);
+
+  const deleteEvent = harness.press("KeyD", "d", { target: input });
+  assert.equal(deleteEvent.defaultPrevented, false);
+  assert.deepEqual(deleted, []);
+});
+
+test("D key clicks the Delete button for the currently selected action tag", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const deleted = [];
+  const played = [];
+  const edited = [];
+  const times = ["00:10", "00:20", "00:30"];
+  const video = makeVideo(document, { currentTime: 20, duration: 60, paused: true });
+  for (let index = 0; index < times.length; index += 1) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      played.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    edit.click = () => edited.push(`row-${index + 1}`);
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    remove.click = () => deleted.push(`row-${index + 1}`);
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  document.root.appendChild(panel);
+  const harness = createHarness({ document, videos: [video] });
+
+  const deleteEvent = harness.press("KeyD", "d");
+  assert.equal(deleteEvent.defaultPrevented, true);
+  assert.equal(deleteEvent.propagationStopped, true);
+  assert.deepEqual(deleted, ["row-2"]);
+  assert.deepEqual(played, []);
+  assert.deepEqual(edited, []);
+
+  const repeatEvent = harness.press("KeyD", "d", { repeat: true });
+  assert.equal(repeatEvent.defaultPrevented, true);
+  assert.deepEqual(deleted, ["row-2"]);
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(played, ["row-3"]);
+  harness.press("KeyD", "d");
+  assert.deepEqual(deleted, ["row-2", "row-3"]);
+
+  video.currentTime = 10;
+  harness.press("KeyD", "d");
+  assert.deepEqual(deleted, ["row-2", "row-3", "row-1"]);
+});
+
+test("D key does nothing when no event delete button is available", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const outer = new FakeElement("DIV", document, {
+    className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+    textContent: "Event 1 00:10",
+  });
+  outer.setAttribute("data-event-index", "0");
+  const row = new FakeElement("DIV", document, { className: "flex items-center gap-3 border-b px-4 py-3", textContent: "Event 1 00:10" });
+  const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+  const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+  const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+  actions.appendChild(play);
+  actions.appendChild(edit);
+  row.appendChild(actions);
+  outer.appendChild(row);
+  panel.appendChild(outer);
+  document.root.appendChild(panel);
+  const video = makeVideo(document, { currentTime: 10, duration: 60, paused: true });
+  const harness = createHarness({ document, videos: [video] });
+
+  const deleteEvent = harness.press("KeyD", "d");
+  assert.equal(deleteEvent.defaultPrevented, false);
+  assert.equal(deleteEvent.propagationStopped, false);
+});
+
+test("Arrow keys navigate to the nearest previous and next events relative to the current timestamp", () => {
   const document = new FakeDocument();
   const panel = new FakeElement("DIV", document, { className: "event-list" });
   const clicked = [];
@@ -231,11 +428,166 @@ test("Arrow keys determine the active event from timestamps when no active class
   const harness = createHarness({ document, videos: [video] });
 
   harness.press("ArrowLeft", "ArrowLeft");
-  assert.deepEqual(clicked, ["Intro"]);
+  assert.deepEqual(clicked, ["Middle"]);
   harness.press("ArrowRight", "ArrowRight");
-  assert.deepEqual(clicked, ["Intro", "Middle"]);
+  assert.deepEqual(clicked, ["Middle", "End"]);
   assert.equal(video.paused, false);
   assert.equal(video.pauseCalls, 0);
+});
+
+test("Arrow keys navigate from the video timestamp after seeking away from the last selected event", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const times = ["00:10", "00:20", "00:30", "00:40"];
+  const video = makeVideo(document, { currentTime: 25, duration: 60, paused: true });
+  for (let index = 0; index < times.length; index += 1) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    if (index === 1) outer.setAttribute("data-current", "true");
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  document.root.appendChild(panel);
+  const harness = createHarness({ document, videos: [video] });
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-3"]);
+  assert.equal(video.currentTime, 30);
+
+  video.currentTime = 5;
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-3", "row-1"]);
+  assert.equal(video.currentTime, 10);
+
+  video.currentTime = 35;
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.deepEqual(clicked, ["row-3", "row-1", "row-3"]);
+  assert.equal(video.currentTime, 30);
+
+  video.currentTime = 34;
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-3", "row-1", "row-3", "row-4"]);
+  assert.equal(video.currentTime, 40);
+
+  video.currentTime = 5;
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.deepEqual(clicked, ["row-3", "row-1", "row-3", "row-4"]);
+});
+
+test("ArrowLeft skips the current row when the video time is slightly past its timestamp", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const times = ["00:10", "00:20", "00:30", "00:40"];
+  const video = makeVideo(document, { currentTime: 15, duration: 60, paused: true });
+  for (let index = 0; index < times.length; index += 1) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  document.root.appendChild(panel);
+  const harness = createHarness({ document, videos: [video] });
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-2"]);
+  assert.equal(video.currentTime, 20);
+
+  video.currentTime = 20.8;
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.deepEqual(clicked, ["row-2", "row-1"]);
+  assert.equal(video.currentTime, 10);
+
+  video.currentTime = 20.8;
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-2", "row-1", "row-3"]);
+  assert.equal(video.currentTime, 30);
+});
+
+test("Arrow keys step to the previous and next events when paused exactly on an event timestamp", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const times = ["00:10", "00:20", "00:30", "00:40"];
+  const video = makeVideo(document, { currentTime: 20, duration: 60, paused: true });
+  for (let index = 0; index < times.length; index += 1) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  document.root.appendChild(panel);
+  const harness = createHarness({ document, videos: [video] });
+
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.deepEqual(clicked, ["row-1"]);
+  assert.equal(video.currentTime, 10);
+
+  video.currentTime = 20;
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-1", "row-3"]);
+  assert.equal(video.currentTime, 30);
 });
 
 test("Arrow keys read event timestamps from data attributes and active state from aria-current", () => {
@@ -247,7 +599,10 @@ test("Arrow keys read event timestamps from data attributes and active state fro
     const button = new FakeElement("BUTTON", document, { textContent: label });
     button.setAttribute("data-time", time);
     if (active) button.setAttribute("aria-current", "true");
-    button.click = () => clicked.push(label);
+    button.click = () => {
+      clicked.push(label);
+      video.currentTime = Number(time);
+    };
     panel.appendChild(button);
     return button;
   };
@@ -255,7 +610,7 @@ test("Arrow keys read event timestamps from data attributes and active state fro
   makeEventButton("Second", "45", true);
   makeEventButton("Third", "90");
   document.root.appendChild(panel);
-  const video = makeVideo(document, { currentTime: 0, duration: 120, paused: true });
+  const video = makeVideo(document, { currentTime: 45, duration: 120, paused: true });
   const harness = createHarness({ document, videos: [video] });
 
   harness.press("ArrowRight", "ArrowRight");
@@ -328,7 +683,10 @@ test("Arrow keys click the play button next to Edit in each event row", () => {
     const content = new FakeElement("SPAN", document, { textContent: `Event ${index + 1} 00:${10 + index * 10}` });
     const actions = new FakeElement("DIV", document, { className: "actions" });
     const rightPlay = new FakeElement("BUTTON", document, { className: "action-btn", textContent: "" });
-    rightPlay.click = () => clicked.push(`right-${index + 1}`);
+    rightPlay.click = () => {
+      clicked.push(`right-${index + 1}`);
+      video.currentTime = 10 + index * 10;
+    };
     const edit = new FakeElement("BUTTON", document, { className: "edit", textContent: "Edit" });
     edit.click = () => clicked.push(`edit-${index + 1}`);
     const remove = new FakeElement("BUTTON", document, { className: "delete", textContent: "Delete" });
@@ -342,14 +700,14 @@ test("Arrow keys click the play button next to Edit in each event row", () => {
     panel.appendChild(row);
   }
   document.root.appendChild(panel);
-  const video = makeVideo(document, { currentTime: 0, duration: 60, paused: true });
+  const video = makeVideo(document, { currentTime: 20, duration: 60, paused: true });
   const harness = createHarness({ document, videos: [video] });
 
   harness.press("ArrowRight", "ArrowRight");
   assert.deepEqual(clicked, ["right-3"]);
   harness.press("ArrowLeft", "ArrowLeft");
   assert.deepEqual(clicked, ["right-3", "right-2"]);
-  assert.equal(video.currentTime, 0);
+  assert.equal(video.currentTime, 20);
   assert.equal(video.pauseCalls, 0);
 });
 
@@ -366,7 +724,11 @@ test("Arrow keys use event row timestamps when no active marker is present", () 
     const content = new FakeElement("SPAN", document, { textContent: `Event ${index + 1} ${times[index]}` });
     const actions = new FakeElement("DIV", document, { className: "actions" });
     const play = new FakeElement("BUTTON", document, { className: "play", textContent: "▶" });
-    play.click = () => clicked.push(`play-${index + 1}`);
+    play.click = () => {
+      clicked.push(`play-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
     const edit = new FakeElement("BUTTON", document, { className: "edit", textContent: "Edit" });
     const remove = new FakeElement("BUTTON", document, { className: "delete", textContent: "Delete" });
     actions.appendChild(play);
@@ -434,7 +796,10 @@ test("Arrow keys handle the site's data-current rows, Jump to frame buttons, and
       adjust.click = () => clicked.push("row-1-adjust");
       const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "flex h-7 w-7" });
       play.setAttribute("aria-label", "Jump to First Half Start");
-      play.click = () => clicked.push("row-1-play");
+      play.click = () => {
+        clicked.push("row-1-play");
+        video.currentTime = 12 * 60 + 12;
+      };
       const save = new FakeElement("BUTTON", document, { textContent: "Save" });
       save.click = () => clicked.push("row-1-save");
       const cancel = new FakeElement("BUTTON", document, { textContent: "Cancel" });
@@ -446,7 +811,11 @@ test("Arrow keys handle the site's data-current rows, Jump to frame buttons, and
     } else {
       const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
       const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
-      play.click = () => clicked.push(`row-${index + 1}-play`);
+      play.click = () => {
+        clicked.push(`row-${index + 1}-play`);
+        const [minutes, seconds] = times[index].split(":").map(Number);
+        video.currentTime = minutes * 60 + seconds;
+      };
       const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
       edit.click = () => clicked.push(`row-${index + 1}-edit`);
       const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
@@ -464,14 +833,14 @@ test("Arrow keys handle the site's data-current rows, Jump to frame buttons, and
   tray.appendChild(panel);
   tray.appendChild(loadMore);
   document.root.appendChild(tray);
-  const video = makeVideo(document, { currentTime: 12 * 60 + 45, duration: 7858, paused: true });
+  const video = makeVideo(document, { currentTime: 12 * 60 + 36, duration: 7858, paused: true });
   const harness = createHarness({ document, videos: [video] });
 
   harness.press("ArrowLeft", "ArrowLeft");
   assert.deepEqual(clicked, ["row-1-play"]);
   harness.press("ArrowRight", "ArrowRight");
   assert.deepEqual(clicked, ["row-1-play", "row-2-play"]);
-  assert.equal(video.currentTime, 12 * 60 + 45);
+  assert.equal(video.currentTime, 12 * 60 + 36);
   assert.equal(video.pauseCalls, 0);
   const debug = harness.sandbox.CustomVideoControlsApp.getEventNavigationDebug();
   assert.equal(debug.candidateCount, 3);
@@ -481,7 +850,7 @@ test("Arrow keys handle the site's data-current rows, Jump to frame buttons, and
   assert.equal(debug.lastNavigation.targetIndex, 1);
 });
 
-test("Arrow keys move through duplicate timestamps when no data-current row is set", () => {
+test("Arrow keys move through every duplicate timestamp row without getting stuck", () => {
   const document = new FakeDocument();
   const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
   const clicked = [];
@@ -517,13 +886,21 @@ test("Arrow keys move through duplicate timestamps when no data-current row is s
   const harness = createHarness({ document, videos: [video] });
 
   harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-3"]);
   harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-3", "row-4"]);
   harness.press("ArrowRight", "ArrowRight");
   assert.deepEqual(clicked, ["row-3", "row-4"]);
   harness.press("ArrowLeft", "ArrowLeft");
+  assert.deepEqual(clicked, ["row-3", "row-4", "row-3"]);
   harness.press("ArrowLeft", "ArrowLeft");
+  assert.deepEqual(clicked, ["row-3", "row-4", "row-3", "row-2"]);
   harness.press("ArrowLeft", "ArrowLeft");
   assert.deepEqual(clicked, ["row-3", "row-4", "row-3", "row-2", "row-1"]);
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.deepEqual(clicked, ["row-3", "row-4", "row-3", "row-2", "row-1"]);
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-3", "row-4", "row-3", "row-2", "row-1", "row-2"]);
 });
 
 test("Arrow keys keep moving right past a stale data-current row with duplicate timestamps", () => {
@@ -531,7 +908,7 @@ test("Arrow keys keep moving right past a stale data-current row with duplicate 
   const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
   const clicked = [];
   const times = ["12:12", "12:36", "12:36", "12:42", "12:44"];
-  const video = makeVideo(document, { currentTime: 12 * 60 + 36.484, duration: 7858, paused: true });
+  const video = makeVideo(document, { currentTime: 12 * 60 + 35.9, duration: 7858, paused: true });
   for (let index = 0; index < times.length; index += 1) {
     const outer = new FakeElement("DIV", document, {
       className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
@@ -565,9 +942,119 @@ test("Arrow keys keep moving right past a stale data-current row with duplicate 
   harness.press("ArrowRight", "ArrowRight");
   harness.press("ArrowRight", "ArrowRight");
   harness.press("ArrowRight", "ArrowRight");
-  assert.deepEqual(clicked, ["row-3", "row-4", "row-5"]);
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-2", "row-3", "row-4", "row-5"]);
   harness.press("ArrowLeft", "ArrowLeft");
-  assert.deepEqual(clicked, ["row-3", "row-4", "row-5", "row-4"]);
+  assert.deepEqual(clicked, ["row-2", "row-3", "row-4", "row-5", "row-4"]);
+});
+
+test("Arrow keys navigate duplicate timestamps when the video time is slightly behind the frame time", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const times = ["13:26", "13:27", "13:27", "13:28"];
+  const video = makeVideo(document, { currentTime: 13 * 60 + 27.691, duration: 7858, paused: true });
+  for (let index = 0; index < times.length; index += 1) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  document.root.appendChild(panel);
+  const harness = createHarness({ document, videos: [video] });
+
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.deepEqual(clicked, ["row-1"]);
+  assert.equal(video.currentTime, 13 * 60 + 26);
+
+  video.currentTime = 13 * 60 + 27;
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-1", "row-3"]);
+  assert.equal(video.currentTime, 13 * 60 + 27);
+
+  video.currentTime = 13 * 60 + 27.691;
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-1", "row-3", "row-4"]);
+  assert.equal(video.currentTime, 13 * 60 + 28);
+});
+
+test("ArrowRight loads more events and includes duplicate timestamps at the boundary", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const times = ["13:26", "13:27"];
+  const video = makeVideo(document, { currentTime: 13 * 60 + 27, duration: 7858, paused: true });
+  function appendRow(index) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  for (let index = 0; index < times.length; index += 1) appendRow(index);
+  let loadMoreClicks = 0;
+  const loadMore = new FakeElement("BUTTON", document, { textContent: "Load more events" });
+  loadMore.click = () => {
+    loadMoreClicks += 1;
+    times.push("13:27", "13:28");
+    appendRow(2);
+    appendRow(3);
+  };
+  document.root.appendChild(panel);
+  document.root.appendChild(loadMore);
+  const harness = createHarness({ document, videos: [video] });
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.equal(loadMoreClicks, 1);
+  assert.deepEqual(clicked, ["row-3"]);
+  assert.equal(video.currentTime, 13 * 60 + 27);
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-3", "row-4"]);
+  assert.equal(video.currentTime, 13 * 60 + 28);
+
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.deepEqual(clicked, ["row-3", "row-4", "row-3"]);
+  assert.equal(video.currentTime, 13 * 60 + 27);
 });
 
 test("ArrowRight clicks Load more events at the end and jumps to the first newly loaded event", () => {
@@ -695,6 +1182,253 @@ test("ArrowRight waits for asynchronously loaded events after clicking Load more
   assert.equal(debug.lastNavigation.targetIndex, 3);
 });
 
+test("ArrowRight keeps loading more events until the dragged timestamp is covered", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const times = ["13:26", "13:27"];
+  const video = makeVideo(document, { currentTime: 13 * 60 + 51.737, duration: 7858, paused: true });
+  function appendRow(index) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  for (let index = 0; index < times.length; index += 1) appendRow(index);
+  let loadMoreClicks = 0;
+  const loadMore = new FakeElement("BUTTON", document, { textContent: "Load more events" });
+  loadMore.click = () => {
+    loadMoreClicks += 1;
+    if (loadMoreClicks === 1) {
+      times.push("13:27", "13:28", "13:51");
+      appendRow(2);
+      appendRow(3);
+      appendRow(4);
+    } else if (loadMoreClicks === 2) {
+      times.push("13:51", "13:59");
+      appendRow(5);
+      appendRow(6);
+    }
+  };
+  document.root.appendChild(panel);
+  document.root.appendChild(loadMore);
+  const harness = createHarness({ document, videos: [video] });
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.equal(loadMoreClicks, 2);
+  assert.deepEqual(clicked, ["row-6"]);
+  assert.equal(video.currentTime, 13 * 60 + 51);
+  const debug = harness.sandbox.CustomVideoControlsApp.getEventNavigationDebug();
+  assert.equal(debug.loadMore.status, "completed");
+  assert.equal(debug.lastNavigation.targetIndex, 5);
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-6", "row-7"]);
+  assert.equal(video.currentTime, 13 * 60 + 59);
+});
+
+test("ArrowRight stops without jumping to the anchor when no event exists after the current timestamp", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const times = ["13:26", "13:27"];
+  const video = makeVideo(document, { currentTime: 13 * 60 + 51.737, duration: 7858, paused: true });
+  function appendRow(index) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  for (let index = 0; index < times.length; index += 1) appendRow(index);
+  let loadMoreClicks = 0;
+  const loadMore = new FakeElement("BUTTON", document, { textContent: "Load more events" });
+  loadMore.click = () => {
+    loadMoreClicks += 1;
+    times.push("13:27", "13:28", "13:51");
+    appendRow(2);
+    appendRow(3);
+    appendRow(4);
+    loadMore.hidden = true;
+  };
+  document.root.appendChild(panel);
+  document.root.appendChild(loadMore);
+  const harness = createHarness({ document, videos: [video] });
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.equal(loadMoreClicks, 1);
+  assert.deepEqual(clicked, []);
+  assert.equal(video.currentTime, 13 * 60 + 51.737);
+  const debug = harness.sandbox.CustomVideoControlsApp.getEventNavigationDebug();
+  assert.equal(debug.loadMore.status, "completed");
+  assert.equal(debug.lastNavigation.targetIndex, -1);
+  assert.equal(debug.lastNavigation.clicked, null);
+});
+
+test("ArrowLeft loads more events before navigating to the previous event relative to the current timestamp", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const times = ["00:10", "00:20"];
+  const video = makeVideo(document, { currentTime: 50.5, duration: 60, paused: true });
+  function appendRow(index) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  for (let index = 0; index < times.length; index += 1) appendRow(index);
+  let loadMoreClicks = 0;
+  const loadMore = new FakeElement("BUTTON", document, { textContent: "Load more events" });
+  loadMore.click = () => {
+    loadMoreClicks += 1;
+    if (loadMoreClicks === 1) {
+      times.push("00:20", "00:30");
+      appendRow(2);
+      appendRow(3);
+    } else if (loadMoreClicks === 2) {
+      times.push("00:40", "00:50");
+      appendRow(4);
+      appendRow(5);
+    }
+  };
+  document.root.appendChild(panel);
+  document.root.appendChild(loadMore);
+  const harness = createHarness({ document, videos: [video] });
+
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.equal(loadMoreClicks, 2);
+  assert.deepEqual(clicked, ["row-5"]);
+  assert.equal(video.currentTime, 40);
+  const debug = harness.sandbox.CustomVideoControlsApp.getEventNavigationDebug();
+  assert.equal(debug.loadMore.status, "completed");
+  assert.equal(debug.lastNavigation.direction, -1);
+  assert.equal(debug.lastNavigation.targetIndex, 4);
+});
+
+test("Seeking past loaded events preloads more events without clicking a row", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const times = ["00:10", "00:20"];
+  const video = makeVideo(document, { currentTime: 50.5, duration: 60, paused: true });
+  function appendRow(index) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  for (let index = 0; index < times.length; index += 1) appendRow(index);
+  let loadMoreClicks = 0;
+  const loadMore = new FakeElement("BUTTON", document, { textContent: "Load more events" });
+  loadMore.click = () => {
+    loadMoreClicks += 1;
+    if (loadMoreClicks === 1) {
+      times.push("00:20", "00:30");
+      appendRow(2);
+      appendRow(3);
+    } else if (loadMoreClicks === 2) {
+      times.push("00:40", "00:50");
+      appendRow(4);
+      appendRow(5);
+    }
+  };
+  document.root.appendChild(panel);
+  document.root.appendChild(loadMore);
+  const harness = createHarness({ document, videos: [video] });
+
+  harness.mediaEvent("seeking", video);
+  assert.equal(loadMoreClicks, 2);
+  assert.deepEqual(clicked, []);
+  assert.equal(video.currentTime, 50.5);
+  const preloadDebug = harness.sandbox.CustomVideoControlsApp.getEventNavigationDebug();
+  assert.equal(preloadDebug.loadMore.status, "completed");
+  assert.equal(preloadDebug.pendingLoadMore, null);
+
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.deepEqual(clicked, ["row-5"]);
+  assert.equal(video.currentTime, 40);
+});
+
 test("highlights the active event row and moves the highlight with navigation", () => {
   const document = new FakeDocument();
   const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
@@ -744,17 +1478,348 @@ test("highlights the active event row and moves the highlight with navigation", 
   assert.equal(rows[1].className.includes("cvc-row-focus"), true);
   assert.equal(rows[2].className.includes("cvc-row-focus"), false);
 
+  playButtons[0].click();
   harness.pointer("click", playButtons[0]);
   assert.equal(rows[0].className.includes("cvc-row-focus"), true);
   assert.equal(rows[1].className.includes("cvc-row-focus"), false);
+});
+
+test("shows previous, present, and next action tags in a minimal top-left stack", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const times = ["12:12", "12:36", "12:42"];
+  const descriptions = ["First Half Start", "Throw In (12) #12", "Passes (12) #12"];
+  const video = makeVideo(document, { currentTime: 12 * 60 + 36, duration: 7858, paused: true });
+  for (let index = 0; index < times.length; index += 1) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+    });
+    const content = new FakeElement("DIV", document, {
+      className: "min-w-0 flex-1 flex items-center gap-2 flex-wrap",
+    });
+    const title = new FakeElement("SPAN", document, { className: "text-sm font-medium", textContent: descriptions[index] });
+    const timestamp = new FakeElement("SPAN", document, {
+      className: "px-2 py-0.5 rounded text-[11px] font-bold",
+      textContent: times[index],
+    });
+    content.appendChild(title);
+    content.appendChild(timestamp);
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(content);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  document.root.appendChild(panel);
+  const harness = createHarness({ document, videos: [video] });
+
+  const stack = document.root.children.find((child) => child.className.includes("cvc-action-stack"));
+  assert.ok(stack);
+  assert.equal(stack.hidden, false);
+  const prev = stack.children[0];
+  const present = stack.children[1];
+  const next = stack.children[2];
+  const description = (item) => item.children[0].textContent;
+  const timestamp = (item) => item.children[1].textContent;
+  assert.equal(description(prev), "First Half Start");
+  assert.equal(timestamp(prev), "12:12");
+  assert.equal(description(present), "Throw In (12) #12");
+  assert.equal(timestamp(present), "12:36");
+  assert.equal(description(next), "Passes (12) #12");
+  assert.equal(timestamp(next), "12:42");
+  assert.equal(present.className.includes("is-highlighted"), true);
+  assert.equal(prev.className.includes("is-highlighted"), false);
+  assert.equal(next.className.includes("is-highlighted"), false);
+  assert.equal(prev.style.getPropertyValue("filter"), "blur(0.70px)");
+  assert.equal(next.style.getPropertyValue("filter"), "blur(0.70px)");
+  assert.equal(present.style.getPropertyValue("filter"), "blur(0.00px)");
+  assert.equal(prev.style.getPropertyValue("opacity"), "0.550");
+  assert.equal(next.style.getPropertyValue("opacity"), "0.550");
+  assert.equal(present.style.getPropertyValue("opacity"), "1.000");
+
+  video.currentTime = 12 * 60 + 37.5;
+  harness.mediaEvent("timeupdate", video);
+  assert.equal(description(prev), "Throw In (12) #12");
+  assert.equal(description(present), "");
+  assert.equal(description(next), "Passes (12) #12");
+  assert.equal(present.className.includes("is-highlighted"), false);
+
+  video.currentTime = 12 * 60 + 41.25;
+  harness.mediaEvent("timeupdate", video);
+  assert.equal(description(prev), "Throw In (12) #12");
+  assert.equal(description(present), "");
+  assert.equal(description(next), "Passes (12) #12");
+  assert.equal(next.style.getPropertyValue("transform"), "translateY(0.00px) scale(1.000)");
+  assert.equal(next.style.getPropertyValue("opacity"), "0.550");
+  assert.equal(next.style.getPropertyValue("filter"), "blur(0.70px)");
+
+  video.currentTime = 12 * 60 + 42;
+  harness.mediaEvent("timeupdate", video);
+  assert.equal(description(prev), "Throw In (12) #12");
+  assert.equal(description(present), "Passes (12) #12");
+  assert.equal(timestamp(present), "12:42");
+  assert.equal(present.className.includes("is-highlighted"), true);
+  assert.equal(description(next), "");
+
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.equal(description(prev), "First Half Start");
+  assert.equal(description(present), "Throw In (12) #12");
+  assert.equal(description(next), "Passes (12) #12");
+  assert.equal(present.className.includes("is-highlighted"), true);
+
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.equal(description(prev), "");
+  assert.equal(description(present), "First Half Start");
+  assert.equal(timestamp(present), "12:12");
+  assert.equal(description(next), "Throw In (12) #12");
+  assert.equal(present.className.includes("is-highlighted"), true);
+
+  harness.sandbox.CustomVideoControlsApp.setEnabled(false);
+  assert.equal(stack.hidden, true);
+  harness.sandbox.CustomVideoControlsApp.setEnabled(true);
+  assert.equal(stack.hidden, false);
+});
+
+test("moves an upcoming action tag from Next to Present when it occurs, then to Previous", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const times = ["12:12", "12:36", "12:42"];
+  const descriptions = ["First Half Start", "Throw In (12) #12", "Passes (12) #12"];
+  const video = makeVideo(document, { currentTime: 12 * 60 + 36, duration: 7858, paused: false });
+  for (let index = 0; index < times.length; index += 1) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+    });
+    const content = new FakeElement("DIV", document, {
+      className: "min-w-0 flex-1 flex items-center gap-2 flex-wrap",
+    });
+    const title = new FakeElement("SPAN", document, { className: "text-sm font-medium", textContent: descriptions[index] });
+    const timestamp = new FakeElement("SPAN", document, {
+      className: "px-2 py-0.5 rounded text-[11px] font-bold",
+      textContent: times[index],
+    });
+    content.appendChild(title);
+    content.appendChild(timestamp);
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(content);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  document.root.appendChild(panel);
+  const harness = createHarness({ document, videos: [video] });
+
+  const stack = document.root.children.find((child) => child.className.includes("cvc-action-stack"));
+  assert.ok(stack);
+  const prev = stack.children[0];
+  const present = stack.children[1];
+  const next = stack.children[2];
+  const description = (item) => item.children[0].textContent;
+  const transform = (item) => item.style.getPropertyValue("transform");
+  const opacity = (item) => item.style.getPropertyValue("opacity");
+  const filter = (item) => item.style.getPropertyValue("filter");
+
+  assert.equal(description(prev), "First Half Start");
+  assert.equal(description(present), "Throw In (12) #12");
+  assert.equal(description(next), "");
+  assert.equal(present.className.includes("is-highlighted"), true);
+  assert.equal(transform(present), "translateY(32.00px) scale(1.000)");
+  assert.equal(opacity(present), "0.550");
+  assert.equal(filter(present), "blur(0.70px)");
+
+  video.currentTime = 12 * 60 + 36.175;
+  harness.mediaEvent("timeupdate", video);
+  assert.equal(description(present), "Throw In (12) #12");
+  assert.equal(description(next), "");
+  assert.equal(transform(present), "translateY(16.00px) scale(1.000)");
+  assert.equal(opacity(present), "0.775");
+  assert.equal(filter(present), "blur(0.35px)");
+
+  video.currentTime = 12 * 60 + 36.35;
+  harness.mediaEvent("timeupdate", video);
+  assert.equal(description(present), "Throw In (12) #12");
+  assert.equal(description(next), "Passes (12) #12");
+  assert.equal(transform(present), "translateY(0.00px) scale(1.030)");
+  assert.equal(opacity(present), "1.000");
+  assert.equal(filter(present), "blur(0.00px)");
+  assert.equal(transform(next), "translateY(0.00px) scale(1.000)");
+  assert.equal(opacity(next), "0.550");
+  assert.equal(filter(next), "blur(0.70px)");
+
+  video.currentTime = 12 * 60 + 37;
+  harness.mediaEvent("timeupdate", video);
+  assert.equal(description(prev), "First Half Start");
+  assert.equal(description(present), "Throw In (12) #12");
+  assert.equal(description(next), "Passes (12) #12");
+  assert.equal(present.className.includes("is-highlighted"), false);
+  assert.equal(transform(prev), "translateY(0.00px) scale(1.000)");
+  assert.equal(opacity(prev), "0.550");
+  assert.equal(transform(present), "translateY(0.00px) scale(1.000)");
+  assert.equal(opacity(present), "0.850");
+  assert.equal(filter(present), "blur(0.00px)");
+
+  video.currentTime = 12 * 60 + 37.175;
+  harness.mediaEvent("timeupdate", video);
+  assert.equal(description(prev), "First Half Start");
+  assert.equal(description(present), "Throw In (12) #12");
+  assert.equal(transform(prev), "translateY(-16.00px) scale(1.000)");
+  assert.equal(opacity(prev), "0.275");
+  assert.equal(filter(prev), "blur(1.00px)");
+  assert.equal(transform(present), "translateY(-16.00px) scale(1.000)");
+  assert.equal(opacity(present), "0.700");
+  assert.equal(filter(present), "blur(0.35px)");
+
+  video.currentTime = 12 * 60 + 37.35;
+  harness.mediaEvent("timeupdate", video);
+  assert.equal(description(prev), "Throw In (12) #12");
+  assert.equal(description(present), "");
+  assert.equal(description(next), "Passes (12) #12");
+  assert.equal(transform(prev), "translateY(0.00px) scale(1.000)");
+  assert.equal(opacity(prev), "0.550");
+  assert.equal(filter(prev), "blur(0.70px)");
+  assert.equal(transform(next), "translateY(0.00px) scale(1.000)");
+  assert.equal(opacity(next), "0.550");
+
+  video.currentTime = 12 * 60 + 42;
+  harness.mediaEvent("timeupdate", video);
+  assert.equal(description(prev), "Throw In (12) #12");
+  assert.equal(description(present), "Passes (12) #12");
+  assert.equal(description(next), "");
+  assert.equal(present.className.includes("is-highlighted"), true);
+  assert.equal(transform(present), "translateY(32.00px) scale(1.000)");
+  assert.equal(opacity(present), "0.550");
+  assert.equal(filter(present), "blur(0.70px)");
+});
+
+test("shows and navigates every action tag sharing the same timestamp", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const times = ["12:12", "12:36", "12:36", "12:42"];
+  const descriptions = ["First Half Start", "Throw In (12) #12", "Passes (12) #12", "Corner"];
+  const video = makeVideo(document, { currentTime: 12 * 60 + 36.484, duration: 7858, paused: true });
+  for (let index = 0; index < times.length; index += 1) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+    });
+    const content = new FakeElement("DIV", document, {
+      className: "min-w-0 flex-1 flex items-center gap-2 flex-wrap",
+    });
+    const title = new FakeElement("SPAN", document, { className: "text-sm font-medium", textContent: descriptions[index] });
+    const timestamp = new FakeElement("SPAN", document, {
+      className: "px-2 py-0.5 rounded text-[11px] font-bold",
+      textContent: times[index],
+    });
+    content.appendChild(title);
+    content.appendChild(timestamp);
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(content);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  document.root.appendChild(panel);
+  const harness = createHarness({ document, videos: [video] });
+
+  const stack = document.root.children.find((child) => child.className.includes("cvc-action-stack"));
+  assert.ok(stack);
+  const prev = stack.children[0];
+  const present = stack.children[1];
+  const next = stack.children[2];
+  const description = (item) => item.children[0].textContent;
+  const timestamp = (item) => item.children[1].textContent;
+  assert.equal(description(prev), "First Half Start");
+  assert.equal(description(present), "Throw In (12) #12");
+  assert.equal(timestamp(present), "12:36");
+  assert.equal(description(next), "Passes (12) #12");
+  assert.equal(present.className.includes("is-highlighted"), true);
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.equal(description(prev), "Throw In (12) #12");
+  assert.equal(description(present), "Passes (12) #12");
+  assert.equal(timestamp(present), "12:36");
+  assert.equal(description(next), "Corner");
+  assert.equal(present.className.includes("is-highlighted"), true);
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.equal(description(prev), "Passes (12) #12");
+  assert.equal(description(present), "Corner");
+  assert.equal(timestamp(present), "12:42");
+  assert.equal(description(next), "");
+  assert.equal(present.className.includes("is-highlighted"), true);
+
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.equal(description(prev), "Throw In (12) #12");
+  assert.equal(description(present), "Passes (12) #12");
+  assert.equal(timestamp(present), "12:36");
+  assert.equal(description(next), "Corner");
+
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.equal(description(prev), "First Half Start");
+  assert.equal(description(present), "Throw In (12) #12");
+  assert.equal(timestamp(present), "12:36");
+  assert.equal(description(next), "Passes (12) #12");
+
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.equal(description(prev), "");
+  assert.equal(description(present), "First Half Start");
+  assert.equal(timestamp(present), "12:12");
+  assert.equal(description(next), "Throw In (12) #12");
+  assert.deepEqual(clicked, ["row-3", "row-4", "row-3", "row-2", "row-1"]);
 });
 
 test("Arrow keys keep navigating when the clicked row re-renders and the seek is async", () => {
   const document = new FakeDocument();
   const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
   const clicked = [];
-  const times = ["12:36", "12:36", "12:42", "12:44"];
-  const video = makeVideo(document, { currentTime: 12 * 60 + 36.484, duration: 7858, paused: true });
+  const times = ["12:30", "12:36", "12:42", "12:44"];
+  const video = makeVideo(document, { currentTime: 12 * 60 + 35.9, duration: 7858, paused: true });
   let rowTwoActions = null;
   let rowTwoButton = null;
   for (let index = 0; index < times.length; index += 1) {
@@ -802,9 +1867,13 @@ test("Arrow keys keep navigating when the clicked row re-renders and the seek is
   assert.deepEqual(clicked, ["row-2-old"]);
   assert.notEqual(rowTwoActions.children[0], oldRowTwoButton);
   harness.press("ArrowRight", "ArrowRight");
-  assert.deepEqual(clicked, ["row-2-old", "row-3-old"]);
+  assert.deepEqual(clicked, ["row-2-old", "row-2-new"]);
+  video.currentTime = 12 * 60 + 36;
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-2-old", "row-2-new", "row-3-old"]);
+  video.currentTime = 12 * 60 + 42;
   harness.press("ArrowLeft", "ArrowLeft");
-  assert.deepEqual(clicked, ["row-2-old", "row-3-old", "row-2-new"]);
+  assert.deepEqual(clicked, ["row-2-old", "row-2-new", "row-3-old", "row-2-new"]);
 });
 
 test("P toggles grab mode and restores the video cursor and position", () => {

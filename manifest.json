@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Custom Video Controls",
   "short_name": "Video Controls",
-  "version": "1.0.21",
+  "version": "1.0.35",
   "description": "Control HTML5 videos with J, K, and L shortcuts, arrow-key event navigation, and a bottom in-player bar with playback and frame stepping.",
   "permissions": ["storage"],
   "content_scripts": [

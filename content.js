@@ -21,6 +21,8 @@
     KeyK: "toggle",
     KeyL: "forward",
     KeyP: "pan",
+    KeyI: "edit",
+    KeyD: "delete",
     ArrowLeft: "stepBack",
     ArrowRight: "stepForward",
   });
@@ -30,6 +32,8 @@
     k: "toggle",
     l: "forward",
     p: "pan",
+    i: "edit",
+    d: "delete",
     arrowleft: "stepBack",
     arrowright: "stepForward",
   });
@@ -72,7 +76,15 @@
   const LOAD_MORE_EVENTS_PATTERN = /\b(?:load|show|view)\s+more(?:\s+events?)?\b|\bmore\s+events?\b/i;
   const LOAD_MORE_POLL_INTERVAL_MS = 100;
   const LOAD_MORE_MAX_ATTEMPTS = 80;
+  const LOAD_MORE_MAX_BATCHES = 100;
+  const EXTENSION_VERSION = "1.0.35";
   const EVENT_ROW_HIGHLIGHT_CLASS = "cvc-row-focus";
+  const EVENT_TIME_TOLERANCE = 0.5;
+  const EVENT_TIME_EPSILON = 0.0001;
+  const EVENT_CURRENT_ROW_TOLERANCE = 1;
+  const EVENT_ANCHOR_RECENT_MS = 1500;
+  const ACTION_STACK_TRANSITION_SECONDS = 0.35;
+  const ACTION_STACK_STEP_PX = 32;
 
   let seekSeconds = DEFAULT_SEEK_SECONDS;
   let frameStepFrames = DEFAULT_FRAME_STEP;
@@ -86,10 +98,16 @@
   let panHoverElement = null;
   let lastPointer = null;
   let lastEventNavigationDebug = null;
+  let lastEventEditDebug = null;
+  let lastEventDeleteDebug = null;
   let lastEventAnchor = null;
   let pendingEventLoad = null;
   let lastEventLoadMoreDebug = null;
   let eventHighlightTimer = null;
+  let actionStack = null;
+  let actionStackItems = null;
+  let actionStackRafId = null;
+  let actionStackCandidates = null;
   const highlightedEventRows = new Set();
   const handledKeys = new Set();
   const settingsListeners = new Set();
@@ -975,8 +993,14 @@
           node = node.parentElement;
         }
         if (button && isEventPlayButton(button)) {
+          let video = null;
+          try {
+            video = findActiveVideo();
+          } catch {
+            video = null;
+          }
           setEventAnchor(button);
-          refreshEventHighlightForActiveVideo();
+          refreshEventHighlight(video);
         }
       } catch {
         // Anchor tracking is best-effort.
@@ -1210,6 +1234,9 @@
         event.type === "click"
       ) {
         scheduleEventHighlightRefresh(target);
+      }
+      if (event.type === "seeking" || event.type === "seeked") {
+        preloadEventsForTime(target);
       }
     }
   }
@@ -1512,11 +1539,13 @@
         if (playButton) {
           const playMarked = PLAY_MARKER_PATTERN.test(getElementDescriptor(playButton, true));
           let hasDelete = false;
+          let deleteButton = null;
           if (typeof ancestor.querySelectorAll === "function") {
             for (const element of ancestor.querySelectorAll("*")) {
               if (!isButtonElement(element)) continue;
               if (DELETE_BUTTON_PATTERN.test(getElementDescriptor(element, false))) {
                 hasDelete = true;
+                deleteButton = element;
                 break;
               }
             }
@@ -1525,13 +1554,44 @@
           const rowHasTimestamp = Boolean(rowText && parseTimestampValue(rowText) !== null);
           const panel = findEventPanel(playButton) || findEventPanel(editButton);
           if ((playMarked && (hasDelete || rowHasTimestamp || panel)) || (hasDelete && rowHasTimestamp) || panel) {
-            return { playButton, row: ancestor };
+            return { playButton, row: ancestor, editButton, deleteButton };
           }
         }
       }
       ancestor = ancestor.parentElement;
     }
     return null;
+  }
+
+  function findButtonForCandidate(playButton, row, panel, pattern, excludePattern) {
+    const roots = [];
+    if (row && row !== panel) roots.push(row);
+    let ancestor = playButton ? playButton.parentElement : null;
+    for (let depth = 0; ancestor && depth < 4; depth += 1) {
+      if (ancestor === document.body || ancestor === document.documentElement || ancestor === panel) break;
+      if (!roots.includes(ancestor)) roots.push(ancestor);
+      ancestor = ancestor.parentElement;
+    }
+    for (const root of roots) {
+      if (!root || typeof root.querySelectorAll !== "function") continue;
+      for (const element of root.querySelectorAll("*")) {
+        if (!isButtonElement(element) || !isElementVisible(element)) continue;
+        if (element === playButton) continue;
+        const descriptor = getElementDescriptor(element, false);
+        if (!pattern.test(descriptor)) continue;
+        if (excludePattern && excludePattern.test(descriptor)) continue;
+        return element;
+      }
+    }
+    return null;
+  }
+
+  function findEditButtonForCandidate(playButton, row, panel) {
+    return findButtonForCandidate(playButton, row, panel, EDIT_BUTTON_PATTERN, DELETE_BUTTON_PATTERN);
+  }
+
+  function findDeleteButtonForCandidate(playButton, row, panel) {
+    return findButtonForCandidate(playButton, row, panel, DELETE_BUTTON_PATTERN, EDIT_BUTTON_PATTERN);
   }
 
   function findEventIndexRow(element) {
@@ -1579,7 +1639,12 @@
       if (EDIT_BUTTON_PATTERN.test(controlDescriptor) || DELETE_BUTTON_PATTERN.test(controlDescriptor)) continue;
       seen.add(match.playButton);
       const panel = findEventPanel(match.playButton) || findEventPanel(editButton);
-      matches.push({ element: match.playButton, row: findEventRowContainer(match.row, panel) });
+      matches.push({
+        element: match.playButton,
+        row: findEventRowContainer(match.row, panel),
+        editButton: match.editButton,
+        deleteButton: match.deleteButton,
+      });
     }
     matches.sort((a, b) => (indexMap.get(a.element) || 0) - (indexMap.get(b.element) || 0));
     return matches;
@@ -1651,6 +1716,8 @@
         panel,
         row,
         timestamp: getEventTimestamp(match.element, panel, row),
+        editButton: match.editButton || findEditButtonForCandidate(match.element, row, panel),
+        deleteButton: match.deleteButton || findDeleteButtonForCandidate(match.element, row, panel),
       });
     }
 
@@ -1668,7 +1735,14 @@
           (candidateRow && typeof candidateRow.contains === "function" && candidateRow.contains(structuralRow))
       );
       if (overlapsStructuralRow) continue;
-      candidates.push({ element, panel, row: candidateRow, timestamp: getEventTimestamp(element, panel, candidateRow) });
+      candidates.push({
+        element,
+        panel,
+        row: candidateRow,
+        timestamp: getEventTimestamp(element, panel, candidateRow),
+        editButton: findEditButtonForCandidate(element, candidateRow, panel),
+        deleteButton: findDeleteButtonForCandidate(element, candidateRow, panel),
+      });
     }
 
     candidates.sort((a, b) => (indexMap.get(a.element) || 0) - (indexMap.get(b.element) || 0));
@@ -1808,17 +1882,89 @@
     const candidates = getEventCandidates();
     if (candidates.length <= pending.previousCount) return false;
     clearPendingEventLoad();
-    let targetIndex = findAnchorIndex(candidates);
-    if (targetIndex >= 0) targetIndex += 1;
+    const direction = pending.direction || 0;
+    const hasTimestamps = hasEventTimestamps(candidates);
+    if (hasTimestamps && needsMoreEventsForNavigation(candidates, pending.video, direction)) {
+      const nextBatch = (pending.batchCount || 0) + 1;
+      if (nextBatch <= LOAD_MORE_MAX_BATCHES && startEventLoadMore(pending.video, candidates, nextBatch, direction)) {
+        return true;
+      }
+      if (direction === 0) {
+        lastEventLoadMoreDebug = {
+          status: "completed",
+          previousCount: pending.previousCount,
+          candidateCount: candidates.length,
+          targetIndex: -1,
+          timestamp: Date.now(),
+        };
+        refreshEventHighlight(pending.video);
+        return true;
+      }
+      if (direction > 0) {
+        lastEventNavigationDebug = {
+          direction,
+          activeIndex: getActiveEventIndex(candidates, pending.video),
+          targetIndex: -1,
+          candidateCount: candidates.length,
+          clicked: null,
+          loadedMore: true,
+          timestamp: Date.now(),
+        };
+        lastEventLoadMoreDebug = {
+          status: "completed",
+          previousCount: pending.previousCount,
+          candidateCount: candidates.length,
+          targetIndex: -1,
+          timestamp: Date.now(),
+        };
+        return true;
+      }
+    }
+    if (direction === 0) {
+      lastEventLoadMoreDebug = {
+        status: "completed",
+        previousCount: pending.previousCount,
+        candidateCount: candidates.length,
+        targetIndex: -1,
+        timestamp: Date.now(),
+      };
+      refreshEventHighlight(pending.video);
+      return true;
+    }
+    let targetIndex = getEventNavigationTargetIndex(candidates, pending.video, direction);
+    if (targetIndex === null || targetIndex < 0 || targetIndex >= candidates.length) {
+      if (hasTimestamps) {
+        lastEventNavigationDebug = {
+          direction,
+          activeIndex: getActiveEventIndex(candidates, pending.video),
+          targetIndex: -1,
+          candidateCount: candidates.length,
+          clicked: null,
+          loadedMore: true,
+          timestamp: Date.now(),
+        };
+        lastEventLoadMoreDebug = {
+          status: "completed",
+          previousCount: pending.previousCount,
+          candidateCount: candidates.length,
+          targetIndex: -1,
+          timestamp: Date.now(),
+        };
+        return true;
+      }
+      targetIndex = findAnchorIndex(candidates);
+      if (targetIndex >= 0) targetIndex += direction;
+    }
     if (targetIndex < 0 || targetIndex >= candidates.length) targetIndex = pending.previousCount;
     if (targetIndex < 0 || targetIndex >= candidates.length) return false;
+    const activeIndex = getActiveEventIndex(candidates, pending.video);
     const clickedElement = candidates[targetIndex].element;
     setEventAnchor(clickedElement);
     clickElement(clickedElement);
     refreshEventHighlight(pending.video);
     lastEventNavigationDebug = {
-      direction: 1,
-      activeIndex: targetIndex - 1,
+      direction,
+      activeIndex,
       targetIndex,
       candidateCount: candidates.length,
       clicked: summarizeElement(clickedElement),
@@ -1878,7 +2024,7 @@
     }
   }
 
-  function startEventLoadMore(video, candidates) {
+  function startEventLoadMore(video, candidates, batchCount = 0, direction = 0) {
     if (pendingEventLoad) return true;
     const button = findLoadMoreButton(candidates);
     if (!button) return false;
@@ -1888,6 +2034,8 @@
       video,
       previousCount: candidates.length,
       attempts: 0,
+      batchCount,
+      direction,
       timerId: null,
       observer: null,
     };
@@ -1915,7 +2063,62 @@
     return true;
   }
 
+  function getCurrentEventContext(candidates, video) {
+    const currentTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    let currentTimestamp = null;
+    for (let index = 0; index < candidates.length; index += 1) {
+      const timestamp = candidates[index].timestamp;
+      if (timestamp !== null && timestamp <= currentTime + EVENT_TIME_EPSILON) {
+        if (currentTimestamp === null || timestamp > currentTimestamp) currentTimestamp = timestamp;
+      }
+    }
+    if (currentTimestamp === null) return null;
+    let firstIndex = -1;
+    let lastIndex = -1;
+    for (let index = 0; index < candidates.length; index += 1) {
+      if (candidates[index].timestamp === currentTimestamp) {
+        if (firstIndex < 0) firstIndex = index;
+        lastIndex = index;
+      }
+    }
+    if (firstIndex < 0) return null;
+    const elapsed = Math.max(0, currentTime - currentTimestamp);
+    const onCurrentRow = elapsed < EVENT_CURRENT_ROW_TOLERANCE;
+    let currentIndex = firstIndex;
+    if (onCurrentRow) {
+      const anchorIndex = findAnchorIndex(candidates);
+      if (
+        anchorIndex >= firstIndex &&
+        anchorIndex <= lastIndex &&
+        candidates[anchorIndex].timestamp === currentTimestamp
+      ) {
+        currentIndex = anchorIndex;
+      } else {
+        for (let index = firstIndex; index <= lastIndex; index += 1) {
+          const candidate = candidates[index];
+          if (isCandidateActive(candidate.element, candidate.panel) || isRowActive(candidate.row, candidate.panel)) {
+            currentIndex = index;
+            break;
+          }
+        }
+      }
+    } else {
+      currentIndex = lastIndex;
+    }
+    return { currentTimestamp, firstIndex, lastIndex, onCurrentRow, currentIndex };
+  }
+
   function getActiveEventIndex(candidates, video) {
+    if (hasEventTimestamps(candidates)) {
+      const context = getCurrentEventContext(candidates, video);
+      return context ? context.currentIndex : -1;
+    }
+    const anchorIndex = findAnchorIndex(candidates);
+    const anchorCandidate = anchorIndex >= 0 ? candidates[anchorIndex] : null;
+    if (anchorCandidate) {
+      const anchorRecent = lastEventAnchor && Date.now() - lastEventAnchor.at <= EVENT_ANCHOR_RECENT_MS;
+      if (anchorRecent) return anchorIndex;
+    }
     const activeIndices = [];
     for (let index = 0; index < candidates.length; index += 1) {
       const candidate = candidates[index];
@@ -1923,47 +2126,79 @@
         activeIndices.push(index);
       }
     }
+    if (activeIndices.length > 0) return activeIndices[0];
+    return -1;
+  }
 
-    const currentTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
-    let timestampIndex = -1;
-    let bestTimestamp = -Infinity;
-    for (let index = 0; index < candidates.length; index += 1) {
-      const timestamp = candidates[index].timestamp;
-      if (timestamp === null) continue;
-      if (timestamp <= currentTime + 0.5 && timestamp > bestTimestamp) {
-        bestTimestamp = timestamp;
-        timestampIndex = index;
-      }
-    }
-
+  function getEventNavigationTargetIndex(candidates, video, direction) {
     const anchorIndex = findAnchorIndex(candidates);
     const anchorCandidate = anchorIndex >= 0 ? candidates[anchorIndex] : null;
     if (anchorCandidate) {
       const anchorTimestamp = anchorCandidate.timestamp;
-      const anchorRecent = lastEventAnchor && Date.now() - lastEventAnchor.at <= 1500;
-      const anchorNearTime =
-        anchorTimestamp !== null &&
-        (Math.abs(anchorTimestamp - currentTime) <= 2.0 ||
-          (anchorTimestamp <= currentTime + 0.5 && Math.abs(anchorTimestamp - bestTimestamp) < 0.001));
-      if (anchorRecent || anchorNearTime) return anchorIndex;
-    }
-
-    if (activeIndices.length === 1) return activeIndices[0];
-    if (activeIndices.length > 1) {
-      let bestIndex = activeIndices[0];
-      let bestDistance = Infinity;
-      for (const index of activeIndices) {
-        const timestamp = candidates[index].timestamp;
-        if (timestamp === null) continue;
-        const distance = Math.abs(timestamp - currentTime);
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          bestIndex = index;
-        }
+      const anchorRecent = lastEventAnchor && Date.now() - lastEventAnchor.at <= EVENT_ANCHOR_RECENT_MS;
+      if (anchorTimestamp === null && anchorRecent) {
+        const target = anchorIndex + direction;
+        return target >= 0 && target < candidates.length ? target : null;
       }
-      return bestIndex;
     }
-    return timestampIndex;
+    if (hasEventTimestamps(candidates)) {
+      const context = getCurrentEventContext(candidates, video);
+      if (!context) return direction > 0 ? 0 : null;
+      if (context.onCurrentRow) {
+        const target = context.currentIndex + direction;
+        return target >= 0 && target < candidates.length ? target : null;
+      }
+      if (direction > 0) {
+        const target = context.lastIndex + 1;
+        return target < candidates.length ? target : null;
+      }
+      return context.lastIndex;
+    }
+    const activeIndex = getActiveEventIndex(candidates, video);
+    if (direction > 0) {
+      if (activeIndex < 0) return 0;
+      const target = activeIndex + 1;
+      return target < candidates.length ? target : null;
+    }
+    if (activeIndex < 0) return null;
+    const target = activeIndex - 1;
+    return target >= 0 ? target : null;
+  }
+
+  function hasEventTimestamps(candidates) {
+    for (let index = 0; index < candidates.length; index += 1) {
+      if (candidates[index].timestamp !== null) return true;
+    }
+    return false;
+  }
+
+  function getLastEventTimestamp(candidates) {
+    let last = null;
+    for (let index = 0; index < candidates.length; index += 1) {
+      const timestamp = candidates[index].timestamp;
+      if (timestamp !== null && (last === null || timestamp > last)) last = timestamp;
+    }
+    return last;
+  }
+
+  function needsMoreEventsForNavigation(candidates, video, direction) {
+    if (!hasEventTimestamps(candidates)) return false;
+    const currentTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    const lastTimestamp = getLastEventTimestamp(candidates);
+    if (lastTimestamp === null) return false;
+    if (direction > 0) return getEventNavigationTargetIndex(candidates, video, 1) === null;
+    return currentTime > lastTimestamp + EVENT_CURRENT_ROW_TOLERANCE;
+  }
+
+  function preloadEventsForTime(video) {
+    if (!enabled || !video || pendingEventLoad) return;
+    const candidates = getEventCandidates();
+    if (candidates.length === 0 || !hasEventTimestamps(candidates)) return;
+    const currentTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    const lastTimestamp = getLastEventTimestamp(candidates);
+    if (lastTimestamp === null) return;
+    if (currentTime <= lastTimestamp + EVENT_CURRENT_ROW_TOLERANCE) return;
+    startEventLoadMore(video, candidates, 0, 0);
   }
 
   function addElementClass(element, className) {
@@ -1999,11 +2234,292 @@
     return candidate.element || null;
   }
 
+  function isTimestampLabel(text) {
+    return /^\d{1,2}:\d{2}(?::\d{2})?$/.test(String(text).trim());
+  }
+
+  function getEventDescription(candidate) {
+    if (!candidate) return "";
+    const row = candidate.row || (candidate.element && candidate.element.parentElement) || candidate.element;
+    if (!row) return "";
+    const parts = [];
+    const visit = (node) => {
+      if (!node || node.nodeType !== 1) return;
+      const tag = node.tagName;
+      if (
+        tag === "BUTTON" ||
+        tag === "SVG" ||
+        tag === "PATH" ||
+        tag === "POLYGON" ||
+        tag === "CIRCLE" ||
+        tag === "LINE" ||
+        tag === "POLYLINE" ||
+        tag === "RECT"
+      ) {
+        return;
+      }
+      if (typeof node.getAttribute === "function" && node.getAttribute("aria-hidden") === "true") return;
+      const children = Array.isArray(node.children) ? node.children : [];
+      if (children.length === 0) {
+        const text = typeof node.textContent === "string" ? node.textContent.trim() : "";
+        if (text && !isTimestampLabel(text)) parts.push(text);
+        return;
+      }
+      for (const child of children) visit(child);
+    };
+    visit(row);
+    if (parts.length > 0) return parts.join(" ").replace(/\s+/g, " ").trim();
+    const fallback = typeof row.textContent === "string" ? row.textContent.replace(/\s+/g, " ").trim() : "";
+    if (!fallback) return "";
+    return fallback
+      .split(" ")
+      .filter((part) => part && !isTimestampLabel(part))
+      .join(" ")
+      .trim();
+  }
+
+  function formatEventTimestamp(seconds) {
+    if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return "";
+    const total = Math.max(0, Math.floor(seconds));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    const ss = String(secs).padStart(2, "0");
+    if (hours > 0) return `${hours}:${String(minutes).padStart(2, "0")}:${ss}`;
+    return `${minutes}:${ss}`;
+  }
+
+  function ensureActionStack() {
+    if (actionStack && actionStack.parentElement) return actionStack;
+    const doc = document;
+    if (!doc || typeof doc.createElement !== "function") return null;
+    const root = doc.body || doc.documentElement || doc.root;
+    if (!root) return null;
+    const stack = doc.createElement("div");
+    stack.className = "cvc-action-stack";
+    stack.setAttribute("role", "status");
+    stack.setAttribute("aria-live", "polite");
+    stack.hidden = true;
+    const makeItem = (slot) => {
+      const item = doc.createElement("div");
+      item.className = `cvc-action-stack-item cvc-action-stack-${slot}`;
+      const description = doc.createElement("span");
+      description.className = "cvc-action-stack-description";
+      const timestamp = doc.createElement("span");
+      timestamp.className = "cvc-action-stack-timestamp";
+      item.appendChild(description);
+      item.appendChild(timestamp);
+      stack.appendChild(item);
+      return { root: item, description, timestamp };
+    };
+    const items = {
+      prev: makeItem("prev"),
+      present: makeItem("present"),
+      next: makeItem("next"),
+    };
+    root.appendChild(stack);
+    actionStack = stack;
+    actionStackItems = items;
+    return stack;
+  }
+
+  function hideActionStack() {
+    if (!actionStack) return;
+    actionStack.hidden = true;
+  }
+
+  function setActionStackItem(item, candidate) {
+    if (!item) return;
+    const description = candidate ? getEventDescription(candidate) : "";
+    item.description.textContent = description;
+    const timestamp = candidate ? formatEventTimestamp(candidate.timestamp) : "";
+    item.timestamp.textContent = timestamp;
+    item.timestamp.hidden = !timestamp;
+  }
+
+  function isAtExactEventTimestamp(candidate, currentTime) {
+    if (!candidate || candidate.timestamp === null) return false;
+    const elapsed = currentTime - candidate.timestamp;
+    return elapsed >= -EVENT_TIME_EPSILON && elapsed < EVENT_CURRENT_ROW_TOLERANCE;
+  }
+
+  function setActionStackItemStyle(item, { translateY, opacity, blur, scale }) {
+    if (!item || !item.root || !item.root.style) return;
+    const style = item.root.style;
+    style.setProperty("transform", `translateY(${translateY.toFixed(2)}px) scale(${scale.toFixed(3)})`, "important");
+    style.setProperty("opacity", opacity.toFixed(3), "important");
+    style.setProperty("filter", `blur(${blur.toFixed(2)}px)`, "important");
+  }
+
+  function scheduleActionStackFrame(video) {
+    if (!enabled || !video || video.paused || video.ended) return;
+    if (actionStackRafId !== null) return;
+    const raf =
+      typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame
+        : typeof window !== "undefined" && typeof window.requestAnimationFrame === "function"
+          ? window.requestAnimationFrame.bind(window)
+          : null;
+    if (!raf) return;
+    actionStackRafId = raf(() => {
+      actionStackRafId = null;
+      if (!enabled) return;
+      updateActionStack(video);
+    });
+  }
+
+  function updateActionStack(video, candidates = null, activeIndex = null) {
+    if (!enabled) {
+      hideActionStack();
+      return;
+    }
+    let list = candidates;
+    if (list) {
+      actionStackCandidates = list;
+    } else if (
+      actionStackCandidates &&
+      actionStackCandidates.length > 0 &&
+      actionStackCandidates.every((candidate) => !candidate.element || candidate.element.isConnected !== false)
+    ) {
+      list = actionStackCandidates;
+    } else {
+      list = getEventCandidates();
+      actionStackCandidates = list;
+    }
+    if (list.length === 0) {
+      hideActionStack();
+      return;
+    }
+    const stack = ensureActionStack();
+    if (!stack || !actionStackItems) return;
+    const currentTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    const playing = !!(video && !video.paused && !video.ended);
+    const clampProgress = (value) => {
+      if (value < 0) return 0;
+      if (value > 1) return 1;
+      return value;
+    };
+    const settledPrevStyle = { translateY: 0, opacity: 0.55, blur: 0.7, scale: 1 };
+    const settledNextStyle = { translateY: 0, opacity: 0.55, blur: 0.7, scale: 1 };
+    let previousCandidate = null;
+    let presentCandidate = null;
+    let nextCandidate = null;
+    let previousStyle = settledPrevStyle;
+    let presentStyle = { translateY: 0, opacity: 1, blur: 0, scale: 1 };
+    let nextStyle = settledNextStyle;
+    let highlighted = false;
+
+    if (!hasEventTimestamps(list)) {
+      const currentIndex = activeIndex === null ? getActiveEventIndex(list, video) : activeIndex;
+      const presentIndex = currentIndex >= 0 ? currentIndex : -1;
+      const previousIndex = presentIndex > 0 ? presentIndex - 1 : -1;
+      let nextIndex = presentIndex >= 0 ? presentIndex + 1 : 0;
+      if (nextIndex >= list.length) nextIndex = -1;
+      previousCandidate = previousIndex >= 0 ? list[previousIndex] : null;
+      presentCandidate = presentIndex >= 0 ? list[presentIndex] : null;
+      nextCandidate = nextIndex >= 0 ? list[nextIndex] : null;
+      highlighted = isAtExactEventTimestamp(presentCandidate, currentTime);
+      presentStyle = {
+        translateY: 0,
+        opacity: highlighted ? 1 : 0.85,
+        blur: 0,
+        scale: highlighted ? 1.03 : 1,
+      };
+    } else {
+      const context = getCurrentEventContext(list, video);
+      const onCurrentRow = !!(context && context.onCurrentRow);
+      const currentIndex = onCurrentRow ? context.currentIndex : -1;
+      const lastOccurredIndex = context && !onCurrentRow ? context.lastIndex : -1;
+      const currentCandidate = currentIndex >= 0 ? list[currentIndex] : null;
+      const lastOccurredCandidate = lastOccurredIndex >= 0 ? list[lastOccurredIndex] : null;
+
+      if (currentCandidate) {
+        const previousIndex = currentIndex - 1;
+        previousCandidate = previousIndex >= 0 ? list[previousIndex] : null;
+        presentCandidate = currentCandidate;
+        highlighted = isAtExactEventTimestamp(currentCandidate, currentTime);
+        const progress = playing && currentCandidate.timestamp !== null
+          ? clampProgress((currentTime - currentCandidate.timestamp) / ACTION_STACK_TRANSITION_SECONDS)
+          : 1;
+        if (progress < 1) {
+          presentStyle = {
+            translateY: ACTION_STACK_STEP_PX * (1 - progress),
+            opacity: 0.55 + 0.45 * progress,
+            blur: 0.7 * (1 - progress),
+            scale: 1,
+          };
+          nextCandidate = null;
+        } else {
+          presentStyle = {
+            translateY: 0,
+            opacity: highlighted ? 1 : 0.85,
+            blur: 0,
+            scale: highlighted ? 1.03 : 1,
+          };
+          const nextIndex = currentIndex + 1;
+          nextCandidate = nextIndex < list.length ? list[nextIndex] : null;
+        }
+      } else if (lastOccurredCandidate) {
+        const oldPreviousIndex = lastOccurredIndex - 1;
+        const oldPreviousCandidate = oldPreviousIndex >= 0 ? list[oldPreviousIndex] : null;
+        const nextIndex = lastOccurredIndex + 1;
+        nextCandidate = nextIndex < list.length ? list[nextIndex] : null;
+        const progress = playing && lastOccurredCandidate.timestamp !== null
+          ? clampProgress(
+              (currentTime - (lastOccurredCandidate.timestamp + EVENT_CURRENT_ROW_TOLERANCE)) /
+                ACTION_STACK_TRANSITION_SECONDS
+            )
+          : 1;
+        if (progress < 1) {
+          previousCandidate = oldPreviousCandidate;
+          presentCandidate = lastOccurredCandidate;
+          previousStyle = {
+            translateY: -ACTION_STACK_STEP_PX * progress,
+            opacity: 0.55 * (1 - progress),
+            blur: 0.7 + progress * 0.6,
+            scale: 1,
+          };
+          presentStyle = {
+            translateY: -ACTION_STACK_STEP_PX * progress,
+            opacity: 0.85 - 0.3 * progress,
+            blur: 0.7 * progress,
+            scale: 1,
+          };
+        } else {
+          previousCandidate = lastOccurredCandidate;
+          presentCandidate = null;
+        }
+      } else {
+        nextCandidate = list[0] || null;
+      }
+    }
+
+    if (!previousCandidate && !presentCandidate && !nextCandidate) {
+      hideActionStack();
+      return;
+    }
+    setActionStackItem(actionStackItems.prev, previousCandidate);
+    setActionStackItem(actionStackItems.present, presentCandidate);
+    setActionStackItem(actionStackItems.next, nextCandidate);
+    if (highlighted && presentCandidate) {
+      addElementClass(actionStackItems.present.root, "is-highlighted");
+    } else {
+      removeElementClass(actionStackItems.present.root, "is-highlighted");
+    }
+    setActionStackItemStyle(actionStackItems.prev, previousStyle);
+    setActionStackItemStyle(actionStackItems.present, presentStyle);
+    setActionStackItemStyle(actionStackItems.next, nextStyle);
+    stack.hidden = false;
+    scheduleActionStackFrame(video);
+  }
+
   function clearEventHighlight() {
     for (const row of Array.from(highlightedEventRows)) {
       removeElementClass(row, EVENT_ROW_HIGHLIGHT_CLASS);
       highlightedEventRows.delete(row);
     }
+    actionStackCandidates = null;
+    hideActionStack();
   }
 
   function clearEventHighlightTimer() {
@@ -2026,7 +2542,8 @@
       return -1;
     }
     const activeIndex = getActiveEventIndex(candidates, video);
-    const activeRow = getCandidateHighlightRow(activeIndex >= 0 ? candidates[activeIndex] : null);
+    const activeCandidate = activeIndex >= 0 ? candidates[activeIndex] : null;
+    const activeRow = getCandidateHighlightRow(activeCandidate);
     for (const row of Array.from(highlightedEventRows)) {
       if (row !== activeRow) {
         removeElementClass(row, EVENT_ROW_HIGHLIGHT_CLASS);
@@ -2037,6 +2554,7 @@
       addElementClass(activeRow, EVENT_ROW_HIGHLIGHT_CLASS);
       highlightedEventRows.add(activeRow);
     }
+    updateActionStack(video, candidates, activeIndex);
     return activeIndex;
   }
 
@@ -2079,11 +2597,12 @@
 
   function handleDebugRequest() {
     try {
-      let version = null;
+      let version = EXTENSION_VERSION;
       try {
-        version = chrome.runtime.getManifest().version;
+        const manifest = chrome.runtime.getManifest();
+        if (manifest && manifest.version) version = manifest.version;
       } catch {
-        version = null;
+        version = EXTENSION_VERSION;
       }
       const payload = { version, debug: getEventNavigationDebug() };
       const root = document.documentElement || document.body;
@@ -2107,10 +2626,21 @@
     }
     const candidates = getEventCandidates();
     const activeIndex = getActiveEventIndex(candidates, video);
+    const anchorIndex = findAnchorIndex(candidates);
     return {
       candidateCount: candidates.length,
       activeIndex,
-      anchorIndex: findAnchorIndex(candidates),
+      anchorIndex,
+      videoTime: video && Number.isFinite(video.currentTime) ? video.currentTime : null,
+      videoPaused: video ? Boolean(video.paused) : null,
+      anchor: lastEventAnchor
+        ? {
+            rowIndex: lastEventAnchor.rowIndex,
+            at: lastEventAnchor.at,
+            timestamp: anchorIndex >= 0 ? candidates[anchorIndex].timestamp : null,
+          }
+        : null,
+      activeElement: summarizeElement(document.activeElement),
       candidates: candidates.map((candidate, index) => ({
         index,
         element: summarizeElement(candidate.element),
@@ -2119,9 +2649,13 @@
             ? candidate.row.getAttribute("data-event-index")
             : null,
         timestamp: candidate.timestamp,
+        editButton: summarizeElement(candidate.editButton),
+        deleteButton: summarizeElement(candidate.deleteButton),
         active: isCandidateActive(candidate.element, candidate.panel) || isRowActive(candidate.row, candidate.panel),
       })),
       lastNavigation: lastEventNavigationDebug,
+      lastEdit: lastEventEditDebug,
+      lastDelete: lastEventDeleteDebug,
       loadMore: lastEventLoadMoreDebug,
       pendingLoadMore: pendingEventLoad
         ? { previousCount: pendingEventLoad.previousCount, attempts: pendingEventLoad.attempts }
@@ -2146,32 +2680,75 @@
     return false;
   }
 
+  function clickSelectedEventControl(video, field, findButton) {
+    const candidates = getEventCandidates();
+    if (candidates.length === 0) {
+      return { activeIndex: -1, candidateCount: 0, clicked: null };
+    }
+    const activeIndex = getActiveEventIndex(candidates, video);
+    const candidate = activeIndex >= 0 ? candidates[activeIndex] : null;
+    const button = candidate
+      ? candidate[field] || findButton(candidate.element, candidate.row, candidate.panel)
+      : null;
+    if (!candidate || !button) {
+      return { activeIndex, candidateCount: candidates.length, clicked: null };
+    }
+    setEventAnchor(candidate.element);
+    clickElement(button);
+    refreshEventHighlight(video);
+    return { activeIndex, candidateCount: candidates.length, clicked: summarizeElement(button) };
+  }
+
+  function openEventEditor(video) {
+    try {
+      const result = clickSelectedEventControl(video, "editButton", findEditButtonForCandidate);
+      lastEventEditDebug = { ...result, timestamp: Date.now() };
+      return Boolean(result.clicked);
+    } catch (error) {
+      lastEventEditDebug = {
+        error: String((error && error.message) || error),
+        timestamp: Date.now(),
+      };
+      return false;
+    }
+  }
+
+  function deleteSelectedEvent(video) {
+    try {
+      const result = clickSelectedEventControl(video, "deleteButton", findDeleteButtonForCandidate);
+      lastEventDeleteDebug = { ...result, timestamp: Date.now() };
+      return Boolean(result.clicked);
+    } catch (error) {
+      lastEventDeleteDebug = {
+        error: String((error && error.message) || error),
+        timestamp: Date.now(),
+      };
+      return false;
+    }
+  }
+
   function navigateEvent(video, direction) {
     try {
       const candidates = getEventCandidates();
       if (candidates.length === 0) return false;
-      if (pendingEventLoad && direction < 0) clearPendingEventLoad();
       const activeIndex = getActiveEventIndex(candidates, video);
-      let targetIndex;
-      if (direction > 0) {
-        targetIndex = activeIndex < 0 ? 0 : activeIndex + 1;
-      } else {
-        targetIndex = activeIndex < 0 ? -1 : activeIndex - 1;
-      }
-      let clickedElement = null;
-      if (targetIndex >= 0 && targetIndex < candidates.length) {
-        if (pendingEventLoad) clearPendingEventLoad();
-        clickedElement = candidates[targetIndex].element;
-        setEventAnchor(clickedElement);
-        clickElement(clickedElement);
-        refreshEventHighlight(video);
-      } else if (direction > 0 && targetIndex >= candidates.length) {
+      const targetIndex = getEventNavigationTargetIndex(candidates, video, direction);
+      const debugTargetIndex = targetIndex === null ? -1 : targetIndex;
+      const currentTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      const lastTimestamp = getLastEventTimestamp(candidates);
+      const hasTimestamps = hasEventTimestamps(candidates);
+      const needMore =
+        hasTimestamps &&
+        ((direction > 0 && targetIndex === null) ||
+          (direction < 0 && lastTimestamp !== null && currentTime > lastTimestamp + EVENT_CURRENT_ROW_TOLERANCE));
+      if (needMore) {
         if (pendingEventLoad) {
+          pendingEventLoad.direction = direction;
           refreshEventHighlight(video);
           lastEventNavigationDebug = {
             direction,
             activeIndex,
-            targetIndex,
+            targetIndex: debugTargetIndex,
             candidateCount: candidates.length,
             clicked: null,
             loadingMore: true,
@@ -2179,13 +2756,13 @@
           };
           return true;
         }
-        if (startEventLoadMore(video, candidates)) {
+        if (startEventLoadMore(video, candidates, 0, direction)) {
           if (pendingEventLoad) {
             refreshEventHighlight(video);
             lastEventNavigationDebug = {
               direction,
               activeIndex,
-              targetIndex,
+              targetIndex: debugTargetIndex,
               candidateCount: candidates.length,
               clicked: null,
               loadingMore: true,
@@ -2195,11 +2772,19 @@
           return true;
         }
       }
+      if (pendingEventLoad) clearPendingEventLoad();
+      let clickedElement = null;
+      if (targetIndex !== null && targetIndex >= 0 && targetIndex < candidates.length) {
+        clickedElement = candidates[targetIndex].element;
+        setEventAnchor(clickedElement);
+        clickElement(clickedElement);
+        refreshEventHighlight(video);
+      }
       refreshEventHighlight(video);
       lastEventNavigationDebug = {
         direction,
         activeIndex,
-        targetIndex,
+        targetIndex: debugTargetIndex,
         candidateCount: candidates.length,
         clicked: summarizeElement(clickedElement),
         timestamp: Date.now(),
@@ -2244,7 +2829,7 @@
 
     const paused = isVideoPaused(video);
     const keyId = getKeyId(event);
-    if ((action === "toggle" || action === "pan") && event.repeat) {
+    if ((action === "toggle" || action === "pan" || action === "edit" || action === "delete") && event.repeat) {
       if (keyId) handledKeys.add(keyId);
       suppressEvent(event);
       return;
@@ -2271,6 +2856,10 @@
         if (!navigateEvent(video, 1)) {
           stepFrames(video, frameStepFrames);
         }
+      } else if (action === "edit") {
+        if (!openEventEditor(video)) return;
+      } else if (action === "delete") {
+        if (!deleteSelectedEvent(video)) return;
       } else if (action === "pan") {
         togglePanMode(video);
       } else {

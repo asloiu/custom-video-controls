@@ -213,6 +213,12 @@ class FakeDocument extends FakeEventTarget {
     this.defaultView = null;
     this.root = new FakeElement("BODY", this);
     this.root.isConnected = true;
+    this.body = this.root;
+    this.documentElement = this.root;
+  }
+
+  createElement(tagName) {
+    return new FakeElement(tagName, this);
   }
 
   querySelectorAll(selector) {
