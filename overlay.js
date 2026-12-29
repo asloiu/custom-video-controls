@@ -133,7 +133,8 @@
     }
 
     .cvc-frame-step,
-    .cvc-seek-interval {
+    .cvc-seek-interval,
+    .cvc-playback-rate {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -156,19 +157,22 @@
     }
 
     .cvc-frame-step:hover,
-    .cvc-seek-interval:hover {
+    .cvc-seek-interval:hover,
+    .cvc-playback-rate:hover {
       background: rgba(255, 255, 255, 0.22);
       border-color: rgba(255, 255, 255, 0.3);
     }
 
     .cvc-frame-step:focus-visible,
-    .cvc-seek-interval:focus-visible {
+    .cvc-seek-interval:focus-visible,
+    .cvc-playback-rate:focus-visible {
       outline: 2px solid #a5b4fc;
       outline-offset: 2px;
     }
 
     .cvc-frame-step option,
-    .cvc-seek-interval option {
+    .cvc-seek-interval option,
+    .cvc-playback-rate option {
       background: #111827;
       color: #ffffff;
     }
@@ -211,7 +215,8 @@
     }
 
     .cvc-bar.is-replacement .cvc-frame-step,
-    .cvc-bar.is-replacement .cvc-seek-interval {
+    .cvc-bar.is-replacement .cvc-seek-interval,
+    .cvc-bar.is-replacement .cvc-playback-rate {
       width: 76px;
       height: 26px;
       padding: 0 4px;
@@ -221,12 +226,14 @@
       filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
     }
 
-    .cvc-bar.is-replacement .cvc-seek-interval {
+    .cvc-bar.is-replacement .cvc-seek-interval,
+    .cvc-bar.is-replacement .cvc-playback-rate {
       width: 54px;
     }
 
     .cvc-bar.is-replacement .cvc-frame-step:hover,
-    .cvc-bar.is-replacement .cvc-seek-interval:hover {
+    .cvc-bar.is-replacement .cvc-seek-interval:hover,
+    .cvc-bar.is-replacement .cvc-playback-rate:hover {
       background: rgba(255, 255, 255, 0.14);
       border-color: transparent;
     }
@@ -244,6 +251,10 @@
 
   function formatFrames(frames) {
     return `${frames} ${frames === 1 ? "frame" : "frames"}`;
+  }
+
+  function formatRate(rate) {
+    return `${rate}x`;
   }
 
   function getUnpannedRect(video, rect) {
@@ -314,6 +325,21 @@
       const option = document.createElement("option");
       option.value = String(seconds);
       option.textContent = `${seconds}s`;
+      select.appendChild(option);
+    }
+    return select;
+  }
+
+  function createSpeedSelect() {
+    const select = document.createElement("select");
+    select.className = "cvc-playback-rate";
+    select.setAttribute("aria-label", "Playback speed");
+    select.title = "Playback speed";
+    const options = settings.PLAYBACK_RATE_OPTIONS || [1, 1.1, 1.15, 1.2, 1.25];
+    for (const rate of options) {
+      const option = document.createElement("option");
+      option.value = String(rate);
+      option.textContent = formatRate(rate);
       select.appendChild(option);
     }
     return select;
@@ -796,7 +822,7 @@
 
       const host = document.createElement("cvc-overlay");
       host.setAttribute("data-cvc-overlay", "");
-      host.setAttribute("data-cvc-version", "1.0.35");
+      host.setAttribute("data-cvc-version", "1.0.43");
       for (const [property, value] of Object.entries(HOST_STYLE)) {
         host.style.setProperty(property, value, "important");
       }
@@ -818,6 +844,7 @@
       const redoButton = createButton("Forward", "redo");
       const frameSelect = createFrameSelect();
       const seekSelect = createSeekSelect();
+      const speedSelect = createSpeedSelect();
 
       for (const child of [
         undoButton,
@@ -827,6 +854,7 @@
         redoButton,
         frameSelect,
         seekSelect,
+        speedSelect,
       ]) {
         bar.appendChild(child);
       }
@@ -1053,11 +1081,14 @@
         const playing = !video.paused && !video.ended;
         const seek = app.getSeekSeconds();
         const frames = app.getFrameStepFrames();
+        const rate = typeof app.getPlaybackRate === "function" ? app.getPlaybackRate() : 1;
 
         frameSelect.value = String(frames);
         frameSelect.title = `Frame step: ${formatFrames(frames)}`;
         seekSelect.value = String(seek);
         seekSelect.title = `Seek interval: ${formatSeconds(seek)}`;
+        speedSelect.value = String(rate);
+        speedSelect.title = `Playback speed: ${formatRate(rate)}`;
 
         const playPauseLabel = playing ? "Pause" : "Play";
         playPauseButton.setAttribute("aria-label", playPauseLabel);
@@ -1127,6 +1158,7 @@
         event.stopPropagation();
         const next = app.setFrameStepFrames(frameSelect.value);
         frameSelect.value = String(next);
+        if (typeof frameSelect.blur === "function") frameSelect.blur();
         syncState();
       });
 
@@ -1136,6 +1168,17 @@
           const next = app.setSeekSeconds(seekSelect.value);
           seekSelect.value = String(next);
         }
+        if (typeof seekSelect.blur === "function") seekSelect.blur();
+        syncState();
+      });
+
+      speedSelect.addEventListener("change", (event) => {
+        event.stopPropagation();
+        if (typeof app.setPlaybackRate === "function") {
+          const next = app.setPlaybackRate(speedSelect.value, video);
+          speedSelect.value = String(next);
+        }
+        if (typeof speedSelect.blur === "function") speedSelect.blur();
         syncState();
       });
 
@@ -1170,7 +1213,7 @@
         syncState();
         schedulePositionUpdate();
       };
-      for (const type of ["play", "pause", "ended", "loadedmetadata", "emptied", "resize"]) {
+      for (const type of ["play", "pause", "ended", "loadedmetadata", "emptied", "resize", "ratechange"]) {
         addVideoListener(type, onVideoState);
       }
 
@@ -1194,12 +1237,27 @@
       syncTopLayerHost();
       syncReplacementControls();
       updatePosition();
+      if (
+        typeof app.applyPlaybackRate === "function" &&
+        typeof app.getPlaybackRate === "function" &&
+        app.getPlaybackRate() !== 1
+      ) {
+        app.applyPlaybackRate(video);
+      }
       syncState();
       if (typeof app.registerOverlayVideo === "function") {
         app.registerOverlayVideo(video);
       }
 
-      return { refresh, syncState, destroy, reposition: schedulePositionUpdate };
+      return {
+        refresh,
+        syncState,
+        destroy,
+        reposition: schedulePositionUpdate,
+        applyPlaybackRate: () => {
+          if (typeof app.applyPlaybackRate === "function") app.applyPlaybackRate(video);
+        },
+      };
     }
 
     app.onSettingsChanged(() => {
@@ -1212,6 +1270,7 @@
       }
 
       for (const controller of overlays.values()) {
+        if (typeof controller.applyPlaybackRate === "function") controller.applyPlaybackRate();
         controller.syncState();
       }
       scheduleSync();

@@ -71,6 +71,12 @@ test("popup uses external scripts and styles only", () => {
   assert.match(html, /<option value="10">10 frames<\/option>/);
   assert.match(html, /<option value="15">15 frames<\/option>/);
   assert.match(html, /<option value="30">30 frames<\/option>/);
+  assert.match(html, /id="playback-rate"/);
+  assert.match(html, /<option value="1" selected>1x<\/option>/);
+  assert.match(html, /<option value="1\.1">1\.1x<\/option>/);
+  assert.match(html, /<option value="1\.15">1\.15x<\/option>/);
+  assert.match(html, /<option value="1\.2">1\.2x<\/option>/);
+  assert.match(html, /<option value="1\.25">1\.25x<\/option>/);
   assert.match(html, /<kbd>J<\/kbd>/);
   assert.match(html, /<kbd>K<\/kbd>/);
   assert.match(html, /<kbd>L<\/kbd>/);
@@ -84,6 +90,16 @@ test("popup uses external scripts and styles only", () => {
   for (const file of ["popup.css", "settings.js", "popup.js", "content.css", "overlay.js", "main-world.js"]) {
     assert.equal(fs.existsSync(path.join(projectRoot, file)), true, `missing ${file}`);
   }
+});
+
+test("event modal background is translucent so gameplay stays visible", () => {
+  const css = fs.readFileSync(path.join(projectRoot, "content.css"), "utf8");
+
+  assert.match(css, /div\.dark\[class\*="w-\[min\("\]/);
+  assert.match(css, /background-color: rgba\(10, 10, 10, 0\.55\) !important/);
+  assert.match(css, /div\.fixed\.inset-0\[class\*="z-\[60\]"\]\[class\*="backdrop-blur-sm"\]/);
+  assert.match(css, /background-color: rgba\(0, 0, 0, 0\.15\) !important/);
+  assert.match(css, /backdrop-filter: none !important/);
 });
 
 test("package test script covers the test suite", () => {

@@ -414,6 +414,386 @@ test("D key does nothing when no event delete button is available", () => {
   assert.equal(deleteEvent.propagationStopped, false);
 });
 
+test("clicking the field position pitch automatically clicks Save event once it is enabled", () => {
+  const document = new FakeDocument();
+  const saved = [];
+  const modal = new FakeElement("DIV", document, { className: "modal" });
+  const fieldPosition = new FakeElement("DIV", document, { className: "mt-1 w-full max-w-[200px]" });
+  const pitchWrapper = new FakeElement("DIV", document, {
+    className: "w-full",
+    textContent: "Click on the pitch to set position",
+  });
+  const pitch = new FakeElement("svg", document, {
+    className: "w-full h-auto rounded-lg border border-slate-700 cursor-crosshair",
+  });
+  pitch.setAttribute("viewBox", "0 0 400 300");
+  pitchWrapper.appendChild(pitch);
+  fieldPosition.appendChild(pitchWrapper);
+  modal.appendChild(fieldPosition);
+  const footer = new FakeElement("DIV", document, { className: "flex flex-wrap items-center justify-end gap-2 px-5 py-3 border-t border-slate-700" });
+  const saveButton = new FakeElement("BUTTON", document, {
+    className: "inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm rounded-md bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed",
+    textContent: "Save event",
+    disabled: true,
+  });
+  saveButton.click = () => saved.push("save");
+  footer.appendChild(saveButton);
+  modal.appendChild(footer);
+  document.root.appendChild(modal);
+  const video = makeVideo(document, { currentTime: 10, duration: 60, paused: true });
+  const timers = createFakeTimers();
+  const harness = createHarness({ document, videos: [video], timers });
+
+  harness.pointer("click", pitch);
+  assert.equal(timers.pendingCount(), 1);
+  timers.runAll();
+  assert.deepEqual(saved, []);
+  assert.equal(timers.pendingCount(), 1);
+
+  saveButton.disabled = false;
+  timers.runAll();
+  assert.deepEqual(saved, ["save"]);
+  assert.equal(timers.pendingCount(), 0);
+
+  harness.pointer("click", footer);
+  timers.runAll();
+  assert.deepEqual(saved, ["save"]);
+});
+
+test("field position auto-save matches plural and numbered Save event labels", () => {
+  const document = new FakeDocument();
+  const saved = [];
+  const modal = new FakeElement("DIV", document, { className: "modal" });
+  const pitchWrapper = new FakeElement("DIV", document, {
+    className: "w-full",
+    textContent: "Click on the pitch to set position",
+  });
+  const pitch = new FakeElement("svg", document, {
+    className: "w-full h-auto rounded-lg border border-slate-700 cursor-crosshair",
+  });
+  pitch.setAttribute("viewBox", "0 0 400 300");
+  pitchWrapper.appendChild(pitch);
+  modal.appendChild(pitchWrapper);
+  const saveButton = new FakeElement("BUTTON", document, {
+    className: "inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm rounded-md bg-emerald-600 text-white",
+    textContent: "Save 2 events",
+    disabled: true,
+  });
+  saveButton.click = () => saved.push("save");
+  modal.appendChild(saveButton);
+  document.root.appendChild(modal);
+  const video = makeVideo(document, { currentTime: 10, duration: 60, paused: true });
+  const timers = createFakeTimers();
+  const harness = createHarness({ document, videos: [video], timers });
+
+  harness.pointer("click", pitch);
+  saveButton.disabled = false;
+  timers.runAll();
+  assert.deepEqual(saved, ["save"]);
+});
+
+test("clicking Duel automatically selects Ground and still allows Aerial", () => {
+  const document = new FakeDocument();
+  const modal = new FakeElement("DIV", document, {
+    className: "dark w-[min(calc(100vw-24px),960px)] shrink-0 rounded-2xl border border-border bg-card text-card-foreground shadow-2xl",
+  });
+  const eventsGrid = new FakeElement("DIV", document, { className: "grid grid-cols-2 gap-2 sm:grid-cols-3" });
+  const duel = new FakeElement("BUTTON", document, {
+    className: "min-h-10 rounded-lg border px-2 py-2 text-xs font-medium leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 border-primary bg-primary text-primary-foreground",
+    textContent: "Duel",
+    title: "Duel · ID duel",
+  });
+  duel.setAttribute("aria-pressed", "false");
+  duel.click = () => duel.setAttribute("aria-pressed", "true");
+  eventsGrid.appendChild(duel);
+  modal.appendChild(eventsGrid);
+  const duelTypeGrid = new FakeElement("DIV", document, { className: "grid grid-cols-2 gap-2" });
+  const ground = new FakeElement("BUTTON", document, {
+    className: "rounded-md border px-3 py-2 text-xs font-medium disabled:opacity-50 border-border bg-secondary text-secondary-foreground hover:bg-accent",
+    textContent: "Ground",
+  });
+  ground.setAttribute("aria-pressed", "false");
+  const aerial = new FakeElement("BUTTON", document, {
+    className: "rounded-md border px-3 py-2 text-xs font-medium disabled:opacity-50 border-border bg-secondary text-secondary-foreground hover:bg-accent",
+    textContent: "Aerial",
+  });
+  aerial.setAttribute("aria-pressed", "false");
+  const clicked = [];
+  ground.click = () => {
+    clicked.push("ground");
+    ground.setAttribute("aria-pressed", "true");
+    aerial.setAttribute("aria-pressed", "false");
+  };
+  aerial.click = () => {
+    clicked.push("aerial");
+    aerial.setAttribute("aria-pressed", "true");
+    ground.setAttribute("aria-pressed", "false");
+  };
+  duelTypeGrid.appendChild(ground);
+  duelTypeGrid.appendChild(aerial);
+  modal.appendChild(duelTypeGrid);
+  document.root.appendChild(modal);
+  const video = makeVideo(document, { currentTime: 10, duration: 60, paused: true });
+  const timers = createFakeTimers();
+  const harness = createHarness({ document, videos: [video], timers });
+
+  harness.pointer("click", duel);
+  duel.setAttribute("aria-pressed", "true");
+  assert.equal(timers.pendingCount(), 1);
+  timers.runAll();
+  assert.deepEqual(clicked, ["ground"]);
+  assert.equal(ground.getAttribute("aria-pressed"), "true");
+  assert.equal(aerial.getAttribute("aria-pressed"), "false");
+
+  aerial.click();
+  assert.deepEqual(clicked, ["ground", "aerial"]);
+  assert.equal(aerial.getAttribute("aria-pressed"), "true");
+  assert.equal(ground.getAttribute("aria-pressed"), "false");
+
+  harness.pointer("click", duel);
+  duel.setAttribute("aria-pressed", "true");
+  timers.runAll();
+  assert.deepEqual(clicked, ["ground", "aerial", "ground"]);
+  assert.equal(ground.getAttribute("aria-pressed"), "true");
+  assert.equal(aerial.getAttribute("aria-pressed"), "false");
+
+  harness.pointer("click", duel);
+  duel.setAttribute("aria-pressed", "true");
+  timers.runAll();
+  assert.deepEqual(clicked, ["ground", "aerial", "ground"]);
+});
+
+test("clicking Aerial after Duel prevents the automatic Ground selection", () => {
+  const document = new FakeDocument();
+  const modal = new FakeElement("DIV", document, {
+    className: "dark w-[min(calc(100vw-24px),960px)] shrink-0 rounded-2xl border border-border bg-card text-card-foreground shadow-2xl",
+  });
+  const eventsGrid = new FakeElement("DIV", document, { className: "grid grid-cols-2 gap-2 sm:grid-cols-3" });
+  const duel = new FakeElement("BUTTON", document, {
+    className: "min-h-10 rounded-lg border px-2 py-2 text-xs font-medium leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 border-primary bg-primary text-primary-foreground",
+    textContent: "Duel",
+    title: "Duel · ID duel",
+  });
+  duel.setAttribute("aria-pressed", "false");
+  duel.click = () => duel.setAttribute("aria-pressed", "true");
+  eventsGrid.appendChild(duel);
+  modal.appendChild(eventsGrid);
+  const duelTypeGrid = new FakeElement("DIV", document, { className: "grid grid-cols-2 gap-2" });
+  const ground = new FakeElement("BUTTON", document, {
+    className: "rounded-md border px-3 py-2 text-xs font-medium disabled:opacity-50 border-border bg-secondary text-secondary-foreground hover:bg-accent",
+    textContent: "Ground",
+  });
+  ground.setAttribute("aria-pressed", "false");
+  const aerial = new FakeElement("BUTTON", document, {
+    className: "rounded-md border px-3 py-2 text-xs font-medium disabled:opacity-50 border-border bg-secondary text-secondary-foreground hover:bg-accent",
+    textContent: "Aerial",
+  });
+  aerial.setAttribute("aria-pressed", "false");
+  const clicked = [];
+  ground.click = () => {
+    clicked.push("ground");
+    ground.setAttribute("aria-pressed", "true");
+    aerial.setAttribute("aria-pressed", "false");
+  };
+  aerial.click = () => {
+    clicked.push("aerial");
+    aerial.setAttribute("aria-pressed", "true");
+    ground.setAttribute("aria-pressed", "false");
+  };
+  duelTypeGrid.appendChild(ground);
+  duelTypeGrid.appendChild(aerial);
+  modal.appendChild(duelTypeGrid);
+  document.root.appendChild(modal);
+  const video = makeVideo(document, { currentTime: 10, duration: 60, paused: true });
+  const timers = createFakeTimers();
+  const harness = createHarness({ document, videos: [video], timers });
+
+  harness.pointer("click", duel);
+  duel.setAttribute("aria-pressed", "true");
+  harness.pointer("click", aerial);
+  aerial.click();
+  timers.runAll();
+  assert.deepEqual(clicked, ["aerial"]);
+  assert.equal(aerial.getAttribute("aria-pressed"), "true");
+  assert.equal(ground.getAttribute("aria-pressed"), "false");
+
+  clicked.length = 0;
+  harness.pointer("click", duel);
+  duel.setAttribute("aria-pressed", "false");
+  timers.runAll();
+  assert.deepEqual(clicked, []);
+});
+
+test("clicking Corner or Throw In automatically selects Passes", () => {
+  const document = new FakeDocument();
+  const modal = new FakeElement("DIV", document, {
+    className: "dark w-[min(calc(100vw-24px),960px)] shrink-0 rounded-2xl border border-border bg-card text-card-foreground shadow-2xl",
+  });
+  const eventsGrid = new FakeElement("DIV", document, { className: "grid grid-cols-2 gap-2 sm:grid-cols-3" });
+  const passes = new FakeElement("BUTTON", document, {
+    className: "min-h-10 rounded-lg border px-2 py-2 text-xs font-medium leading-snug transition-colors",
+    textContent: "Passes",
+    title: "Passes · ID 9",
+  });
+  passes.setAttribute("aria-pressed", "false");
+  eventsGrid.appendChild(passes);
+  modal.appendChild(eventsGrid);
+  const setPieceGrid = new FakeElement("DIV", document, { className: "grid grid-cols-2 gap-2 sm:grid-cols-3" });
+  const corner = new FakeElement("BUTTON", document, {
+    className: "min-h-10 rounded-lg border px-2 py-2 text-xs font-medium leading-snug transition-colors",
+    textContent: "Corner",
+    title: "Corner · ID corner",
+  });
+  corner.setAttribute("aria-pressed", "false");
+  const throwIn = new FakeElement("BUTTON", document, {
+    className: "min-h-10 rounded-lg border px-2 py-2 text-xs font-medium leading-snug transition-colors",
+    textContent: "Throw In",
+    title: "Throw In · ID throw-in",
+  });
+  throwIn.setAttribute("aria-pressed", "false");
+  const clicked = [];
+  passes.click = () => {
+    clicked.push("passes");
+    passes.setAttribute("aria-pressed", "true");
+  };
+  corner.click = () => corner.setAttribute("aria-pressed", "true");
+  throwIn.click = () => throwIn.setAttribute("aria-pressed", "true");
+  setPieceGrid.appendChild(corner);
+  setPieceGrid.appendChild(throwIn);
+  modal.appendChild(setPieceGrid);
+  document.root.appendChild(modal);
+  const video = makeVideo(document, { currentTime: 10, duration: 60, paused: true });
+  const timers = createFakeTimers();
+  const harness = createHarness({ document, videos: [video], timers });
+
+  harness.pointer("click", corner);
+  corner.setAttribute("aria-pressed", "true");
+  assert.equal(timers.pendingCount(), 1);
+  timers.runAll();
+  assert.deepEqual(clicked, ["passes"]);
+  assert.equal(passes.getAttribute("aria-pressed"), "true");
+
+  harness.pointer("click", throwIn);
+  throwIn.setAttribute("aria-pressed", "true");
+  timers.runAll();
+  assert.deepEqual(clicked, ["passes"]);
+
+  passes.setAttribute("aria-pressed", "false");
+  harness.pointer("click", throwIn);
+  throwIn.setAttribute("aria-pressed", "true");
+  timers.runAll();
+  assert.deepEqual(clicked, ["passes", "passes"]);
+  assert.equal(passes.getAttribute("aria-pressed"), "true");
+});
+
+test("clicking Passes after Corner prevents the automatic Passes selection", () => {
+  const document = new FakeDocument();
+  const modal = new FakeElement("DIV", document, {
+    className: "dark w-[min(calc(100vw-24px),960px)] shrink-0 rounded-2xl border border-border bg-card text-card-foreground shadow-2xl",
+  });
+  const eventsGrid = new FakeElement("DIV", document, { className: "grid grid-cols-2 gap-2 sm:grid-cols-3" });
+  const passes = new FakeElement("BUTTON", document, {
+    className: "min-h-10 rounded-lg border px-2 py-2 text-xs font-medium leading-snug transition-colors",
+    textContent: "Passes",
+    title: "Passes · ID 9",
+  });
+  passes.setAttribute("aria-pressed", "false");
+  eventsGrid.appendChild(passes);
+  modal.appendChild(eventsGrid);
+  const setPieceGrid = new FakeElement("DIV", document, { className: "grid grid-cols-2 gap-2 sm:grid-cols-3" });
+  const corner = new FakeElement("BUTTON", document, {
+    className: "min-h-10 rounded-lg border px-2 py-2 text-xs font-medium leading-snug transition-colors",
+    textContent: "Corner",
+    title: "Corner · ID corner",
+  });
+  corner.setAttribute("aria-pressed", "false");
+  corner.click = () => corner.setAttribute("aria-pressed", "true");
+  setPieceGrid.appendChild(corner);
+  modal.appendChild(setPieceGrid);
+  document.root.appendChild(modal);
+  const clicked = [];
+  passes.click = () => {
+    clicked.push("passes");
+    passes.setAttribute("aria-pressed", "true");
+  };
+  const video = makeVideo(document, { currentTime: 10, duration: 60, paused: true });
+  const timers = createFakeTimers();
+  const harness = createHarness({ document, videos: [video], timers });
+
+  harness.pointer("click", corner);
+  corner.setAttribute("aria-pressed", "true");
+  harness.pointer("click", passes);
+  passes.click();
+  timers.runAll();
+  assert.deepEqual(clicked, ["passes"]);
+  assert.equal(passes.getAttribute("aria-pressed"), "true");
+});
+
+test("arrow navigation ignores buttons inside the event modal", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const times = ["00:10", "00:20", "00:30"];
+  const video = makeVideo(document, { currentTime: 20, duration: 60, paused: true });
+  for (let index = 0; index < times.length; index += 1) {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: `Event ${index + 1} ${times[index]}`,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      const [minutes, seconds] = times[index].split(":").map(Number);
+      video.currentTime = minutes * 60 + seconds;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  }
+  document.root.appendChild(panel);
+
+  const modal = new FakeElement("DIV", document, {
+    className: "dark w-[min(calc(100vw-24px),960px)] shrink-0 rounded-2xl border border-border bg-card text-card-foreground shadow-2xl",
+  });
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-label", "New event");
+  const pitchWrapper = new FakeElement("DIV", document, {
+    className: "w-full",
+    textContent: "Click on the pitch to set position",
+  });
+  const pitch = new FakeElement("svg", document, {
+    className: "w-full h-auto rounded-lg border border-slate-700 cursor-crosshair",
+  });
+  pitch.setAttribute("viewBox", "0 0 400 300");
+  pitchWrapper.appendChild(pitch);
+  modal.appendChild(pitchWrapper);
+  const duel = new FakeElement("BUTTON", document, { textContent: "Duel", title: "Duel · ID duel" });
+  duel.setAttribute("aria-pressed", "false");
+  duel.click = () => clicked.push("duel");
+  modal.appendChild(duel);
+  const passes = new FakeElement("BUTTON", document, { textContent: "Passes", title: "Passes · ID 9" });
+  passes.setAttribute("aria-pressed", "false");
+  passes.click = () => clicked.push("passes");
+  modal.appendChild(passes);
+  document.root.appendChild(modal);
+
+  const harness = createHarness({ document, videos: [video] });
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-3"]);
+  assert.equal(video.currentTime, 30);
+});
+
 test("Arrow keys navigate to the nearest previous and next events relative to the current timestamp", () => {
   const document = new FakeDocument();
   const panel = new FakeElement("DIV", document, { className: "event-list" });
@@ -901,6 +1281,118 @@ test("Arrow keys move through every duplicate timestamp row without getting stuc
   assert.deepEqual(clicked, ["row-3", "row-4", "row-3", "row-2", "row-1"]);
   harness.press("ArrowRight", "ArrowRight");
   assert.deepEqual(clicked, ["row-3", "row-4", "row-3", "row-2", "row-1", "row-2"]);
+});
+
+test("Arrow keys learn the actual jump time when the site timestamp differs from the row text", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const rows = [
+    { text: "First Half Start0:09", ariaLabel: "Jump to First Half Start", jump: 9 },
+    { text: "Interceptions(2) #20:21", jump: 21.605 },
+    { text: "Passes(2) #20:21", jump: 21.605 },
+    { text: "Duelground(5) #50:25", jump: 25.726 },
+  ];
+  const video = makeVideo(document, { currentTime: 21.605, duration: 6014.32, paused: true });
+  rows.forEach((entry, index) => {
+    const outer = new FakeElement("DIV", document, {
+      className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+      textContent: entry.text,
+    });
+    outer.setAttribute("data-event-index", String(index));
+    const row = new FakeElement("DIV", document, {
+      className: "flex items-center gap-3 border-b px-4 py-3",
+      textContent: entry.text,
+    });
+    const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+    const play = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "w-7 h-7 rounded border" });
+    if (entry.ariaLabel) play.setAttribute("aria-label", entry.ariaLabel);
+    play.click = () => {
+      clicked.push(`row-${index + 1}`);
+      video.currentTime = entry.jump;
+    };
+    const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+    const remove = new FakeElement("BUTTON", document, { title: "Delete", className: "w-7 h-7 rounded border" });
+    actions.appendChild(play);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    outer.appendChild(row);
+    panel.appendChild(outer);
+  });
+  document.root.appendChild(panel);
+  const harness = createHarness({ document, videos: [video] });
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-2"]);
+  assert.equal(video.currentTime, 21.605);
+  const debug = harness.sandbox.CustomVideoControlsApp.getEventNavigationDebug();
+  assert.equal(debug.candidates[1].timestamp, 21.605);
+  assert.equal(debug.candidates[1].displayTimestamp, 1221);
+  assert.equal(debug.activeIndex, 1);
+  const stack = document.root.children.find((child) => child.className === "cvc-action-stack");
+  assert.ok(stack);
+  const nextDescription = stack.children[2].children[0].textContent;
+  assert.match(nextDescription, /Passes/);
+
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-2", "row-3"]);
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["row-2", "row-3", "row-4"]);
+  harness.press("ArrowLeft", "ArrowLeft");
+  assert.deepEqual(clicked, ["row-2", "row-3", "row-4", "row-3"]);
+});
+
+test("event candidates ignore utility buttons near the period label edit button", () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement("DIV", document, { className: "events-panel flex-1 overflow-y-auto min-h-0" });
+  const clicked = [];
+  const header = new FakeElement("DIV", document, { className: "flex items-center gap-2" });
+  const follow = new FakeElement("BUTTON", document, { textContent: "Follow video", className: "rounded border px-2 py-1" });
+  follow.click = () => clicked.push("follow");
+  const popout = new FakeElement("BUTTON", document, { textContent: "Pop out event tray", className: "rounded p-1" });
+  popout.click = () => clicked.push("popout");
+  const headerEdit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+  const headerDelete = new FakeElement("BUTTON", document, { title: "Delete period label", className: "w-7 h-7 rounded border" });
+  header.appendChild(follow);
+  header.appendChild(popout);
+  header.appendChild(headerEdit);
+  header.appendChild(headerDelete);
+  panel.appendChild(header);
+
+  const outer = new FakeElement("DIV", document, {
+    className: "data-[current=true]:bg-white/10 data-[current=true]:shadow-[inset_3px_0_0_currentColor] text-white",
+    textContent: "First Half Start0:09",
+  });
+  outer.setAttribute("data-event-index", "0");
+  const row = new FakeElement("DIV", document, {
+    className: "flex items-center gap-3 border-b px-4 py-3",
+    textContent: "First Half Start0:09",
+  });
+  const actions = new FakeElement("DIV", document, { className: "flex items-center gap-1.5 shrink-0" });
+  const jump = new FakeElement("BUTTON", document, { title: "Jump to frame", className: "flex h-7 w-7 shrink-0 items-center justify-center rounded border" });
+  jump.setAttribute("aria-label", "Jump to First Half Start");
+  jump.click = () => {
+    clicked.push("period");
+    video.currentTime = 9;
+  };
+  const edit = new FakeElement("BUTTON", document, { title: "Edit event", className: "w-7 h-7 rounded border" });
+  const remove = new FakeElement("BUTTON", document, { title: "Delete period label", className: "w-7 h-7 rounded border" });
+  actions.appendChild(jump);
+  actions.appendChild(edit);
+  actions.appendChild(remove);
+  row.appendChild(actions);
+  outer.appendChild(row);
+  panel.appendChild(outer);
+  document.root.appendChild(panel);
+  const video = makeVideo(document, { currentTime: 0, duration: 60, paused: true });
+  const harness = createHarness({ document, videos: [video] });
+
+  const debug = harness.sandbox.CustomVideoControlsApp.getEventNavigationDebug();
+  assert.equal(debug.candidateCount, 1);
+  assert.equal(debug.candidates[0].element.ariaLabel, "Jump to First Half Start");
+  harness.press("ArrowRight", "ArrowRight");
+  assert.deepEqual(clicked, ["period"]);
 });
 
 test("Arrow keys keep moving right past a stale data-current row with duplicate timestamps", () => {
@@ -2848,6 +3340,55 @@ test("exposes seek interval settings and persists changes", () => {
   assert.equal(notifications, 2);
 
   unsubscribe();
+});
+
+test("exposes playback rate settings, applies them to the active video, and persists changes", () => {
+  const document = new FakeDocument();
+  const video = makeVideo(document, { currentTime: 20, duration: 60, paused: true });
+  const harness = createHarness({ document, videos: [video], store: { playbackRate: 1.2 } });
+  const app = harness.sandbox.CustomVideoControlsApp;
+
+  assert.equal(app.getPlaybackRate(), 1.2);
+  assert.equal(video.playbackRate, 1.2);
+
+  let notifications = 0;
+  const unsubscribe = app.onSettingsChanged(() => {
+    notifications += 1;
+  });
+
+  assert.equal(app.setPlaybackRate(1.25), 1.25);
+  assert.equal(app.getPlaybackRate(), 1.25);
+  assert.equal(video.playbackRate, 1.25);
+  assert.equal(harness.fakeChrome.store.playbackRate, 1.25);
+  assert.equal(notifications, 1);
+
+  assert.equal(app.setPlaybackRate(1.5), 1);
+  assert.equal(app.getPlaybackRate(), 1);
+  assert.equal(video.playbackRate, 1);
+  assert.equal(harness.fakeChrome.store.playbackRate, 1);
+  assert.equal(notifications, 2);
+
+  harness.fakeChrome.setValue("playbackRate", 1.15);
+  assert.equal(app.getPlaybackRate(), 1.15);
+  assert.equal(video.playbackRate, 1.15);
+  assert.equal(notifications, 3);
+
+  harness.fakeChrome.setValue("playbackRate", 9);
+  assert.equal(app.getPlaybackRate(), 1);
+  assert.equal(video.playbackRate, 1);
+  assert.equal(notifications, 4);
+
+  unsubscribe();
+});
+
+test("applies the stored playback rate when a video starts playing", () => {
+  const document = new FakeDocument();
+  const video = makeVideo(document, { currentTime: 20, duration: 60, paused: true });
+  const harness = createHarness({ document, videos: [video], store: { playbackRate: 1.1 } });
+
+  video.playbackRate = 1;
+  harness.mediaEvent("play", video);
+  assert.equal(video.playbackRate, 1.1);
 });
 
 test("loads a stored disabled state and ignores shortcuts until enabled", () => {

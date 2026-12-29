@@ -19,6 +19,10 @@
   const DEFAULT_FRAME_STEP = 1;
   const FRAME_STEP_OPTIONS = Object.freeze([1, 5, 10, 15, 30]);
 
+  const PLAYBACK_RATE_KEY = "playbackRate";
+  const DEFAULT_PLAYBACK_RATE = 1;
+  const PLAYBACK_RATE_OPTIONS = Object.freeze([1, 1.1, 1.15, 1.2, 1.25]);
+
   const ENABLED_KEY = "enabled";
   const DEFAULT_ENABLED = true;
 
@@ -43,6 +47,10 @@
     return normalizeOption(value, FRAME_STEP_OPTIONS, DEFAULT_FRAME_STEP);
   }
 
+  function normalizePlaybackRate(value) {
+    return normalizeOption(value, PLAYBACK_RATE_OPTIONS, DEFAULT_PLAYBACK_RATE);
+  }
+
   function normalizeEnabled(value) {
     if (typeof value === "boolean") return value;
     if (typeof value === "string") {
@@ -62,6 +70,10 @@
     DEFAULT_FRAME_STEP,
     FRAME_STEP_OPTIONS,
     normalizeFrameStep,
+    PLAYBACK_RATE_KEY,
+    DEFAULT_PLAYBACK_RATE,
+    PLAYBACK_RATE_OPTIONS,
+    normalizePlaybackRate,
     ENABLED_KEY,
     DEFAULT_ENABLED,
     normalizeEnabled,

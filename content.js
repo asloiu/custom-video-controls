@@ -11,6 +11,9 @@
     FRAME_STEP_KEY,
     DEFAULT_FRAME_STEP,
     normalizeFrameStep,
+    PLAYBACK_RATE_KEY,
+    DEFAULT_PLAYBACK_RATE,
+    normalizePlaybackRate,
     ENABLED_KEY,
     DEFAULT_ENABLED,
     normalizeEnabled,
@@ -53,10 +56,10 @@
   const EDIT_BUTTON_PATTERN = /\b(edit|pencil|modify|update)\b/i;
   const DELETE_BUTTON_PATTERN = /\b(delete|remove|trash|bin|destroy)\b/i;
   const EXCLUDED_EVENT_BUTTON_PATTERN =
-    /\b(close|dismiss|delete|remove|edit|settings|menu|filter|search|expand|collapse|minimize|maximize|fullscreen|volume|mute|unmute|captions?|subtitles?|quality|speed|download|share|like|dislike|comment|comments|reply|copy|more|options|add|create|save|cancel|apply|reset|clear|sort|upload|import|export|refresh|reload|zoom|adjust)\b|\bplay[-_\s]?all\b/i;
+    /\b(close|dismiss|delete|remove|edit|settings|menu|filter|search|expand|collapse|minimize|maximize|fullscreen|volume|mute|unmute|captions?|subtitles?|quality|speed|download|share|like|dislike|comment|comments|reply|copy|more|options|add|create|save|cancel|apply|reset|clear|sort|upload|import|export|refresh|reload|zoom|adjust)\b|\bplay[-_\s]?all\b|follow[-_\s]?video|pop[-_\s]?out|event[-_\s]?tray/i;
   const NAVIGATION_BUTTON_PATTERN = /\b(next|previous|prev|pagination|page|back|forward|scroll|first|last)\b/i;
   const UTILITY_TEXT_PATTERN =
-    /^(close|dismiss|delete|remove|edit|settings|menu|filter|search|expand|collapse|minimize|maximize|fullscreen|volume|mute|unmute|captions?|subtitles?|quality|speed|download|share|like|dislike|comment|comments|reply|copy|more|options|play|pause)\s+(all|panel|events?|chapters?)$|^(close|dismiss|delete|remove|edit|settings|menu|filter|search|expand|collapse|minimize|maximize|fullscreen|volume|mute|unmute|captions?|subtitles?|quality|speed|download|share|like|dislike|comment|comments|reply|copy|more|options|next|previous|prev|back|forward|save|cancel|add|create|apply|reset|clear|sort|upload|import|export|refresh|reload|zoom)$/i;
+    /^(close|dismiss|delete|remove|edit|settings|menu|filter|search|expand|collapse|minimize|maximize|fullscreen|volume|mute|unmute|captions?|subtitles?|quality|speed|download|share|like|dislike|comment|comments|reply|copy|more|options|play|pause)\s+(all|panel|events?|chapters?)$|^(close|dismiss|delete|remove|edit|settings|menu|filter|search|expand|collapse|minimize|maximize|fullscreen|volume|mute|unmute|captions?|subtitles?|quality|speed|download|share|like|dislike|comment|comments|reply|copy|more|options|next|previous|prev|back|forward|save|cancel|add|create|apply|reset|clear|sort|upload|import|export|refresh|reload|zoom)$|^(follow\s+video|pop\s+out(?:\s+event\s+tray)?|tag\s+off-camera\s+event|hide\s+boxes|periods|no\s+box\s+annotations.*)$/i;
   const EVENT_TIME_ATTRIBUTES = Object.freeze([
     "data-time",
     "data-timestamp",
@@ -77,7 +80,7 @@
   const LOAD_MORE_POLL_INTERVAL_MS = 100;
   const LOAD_MORE_MAX_ATTEMPTS = 80;
   const LOAD_MORE_MAX_BATCHES = 100;
-  const EXTENSION_VERSION = "1.0.35";
+  const EXTENSION_VERSION = "1.0.43";
   const EVENT_ROW_HIGHLIGHT_CLASS = "cvc-row-focus";
   const EVENT_TIME_TOLERANCE = 0.5;
   const EVENT_TIME_EPSILON = 0.0001;
@@ -88,6 +91,7 @@
 
   let seekSeconds = DEFAULT_SEEK_SECONDS;
   let frameStepFrames = DEFAULT_FRAME_STEP;
+  let playbackRate = DEFAULT_PLAYBACK_RATE;
   let enabled = DEFAULT_ENABLED;
   let hasLiveSetting = false;
   let lastActiveVideo = null;
@@ -100,7 +104,9 @@
   let lastEventNavigationDebug = null;
   let lastEventEditDebug = null;
   let lastEventDeleteDebug = null;
+  let lastFieldPositionAutoSaveDebug = null;
   let lastEventAnchor = null;
+  const learnedEventTimestamps = new Map();
   let pendingEventLoad = null;
   let lastEventLoadMoreDebug = null;
   let eventHighlightTimer = null;
@@ -176,6 +182,7 @@
         {
           [STORAGE_KEY]: DEFAULT_SEEK_SECONDS,
           [FRAME_STEP_KEY]: DEFAULT_FRAME_STEP,
+          [PLAYBACK_RATE_KEY]: DEFAULT_PLAYBACK_RATE,
           [ENABLED_KEY]: DEFAULT_ENABLED,
         },
         (result) => {
@@ -184,22 +191,31 @@
 
           const nextSeek = normalizeSeekSeconds(result ? result[STORAGE_KEY] : DEFAULT_SEEK_SECONDS);
           const nextFrameStep = normalizeFrameStep(result ? result[FRAME_STEP_KEY] : DEFAULT_FRAME_STEP);
+          const nextPlaybackRate = normalizePlaybackRate(
+            result ? result[PLAYBACK_RATE_KEY] : DEFAULT_PLAYBACK_RATE
+          );
           const nextEnabled = normalizeEnabled(result ? result[ENABLED_KEY] : DEFAULT_ENABLED);
           const changed =
-            nextSeek !== seekSeconds || nextFrameStep !== frameStepFrames || nextEnabled !== enabled;
+            nextSeek !== seekSeconds ||
+            nextFrameStep !== frameStepFrames ||
+            nextPlaybackRate !== playbackRate ||
+            nextEnabled !== enabled;
           seekSeconds = nextSeek;
           frameStepFrames = nextFrameStep;
+          playbackRate = nextPlaybackRate;
           enabled = nextEnabled;
           if (!enabled) {
             handledKeys.clear();
             resetAllPanPositions();
           }
+          if (nextPlaybackRate !== DEFAULT_PLAYBACK_RATE) applyPlaybackRateToActiveVideo();
           if (changed) notifySettingsChanged();
         }
       );
     } catch {
       seekSeconds = DEFAULT_SEEK_SECONDS;
       frameStepFrames = DEFAULT_FRAME_STEP;
+      playbackRate = DEFAULT_PLAYBACK_RATE;
       enabled = DEFAULT_ENABLED;
     }
   }
@@ -233,6 +249,19 @@
       }
     }
 
+    if (Object.prototype.hasOwnProperty.call(changes, PLAYBACK_RATE_KEY)) {
+      const change = changes[PLAYBACK_RATE_KEY];
+      if (change) {
+        hasLiveSetting = true;
+        const next = normalizePlaybackRate(change.newValue);
+        if (next !== playbackRate) {
+          playbackRate = next;
+          applyPlaybackRateToActiveVideo();
+          changed = true;
+        }
+      }
+    }
+
     if (Object.prototype.hasOwnProperty.call(changes, ENABLED_KEY)) {
       const change = changes[ENABLED_KEY];
       if (change) {
@@ -250,6 +279,27 @@
     }
 
     if (changed) notifySettingsChanged();
+  }
+
+  function applyPlaybackRate(video, rate = playbackRate) {
+    if (!video) return;
+    try {
+      if (Number.isFinite(rate) && video.playbackRate !== rate) {
+        video.playbackRate = rate;
+      }
+    } catch {
+      // Ignore players that reject playbackRate changes.
+    }
+  }
+
+  function applyPlaybackRateToActiveVideo() {
+    let video = null;
+    try {
+      video = findActiveVideo();
+    } catch {
+      video = null;
+    }
+    applyPlaybackRate(video, playbackRate);
   }
 
   function setSeekSeconds(value) {
@@ -282,6 +332,31 @@
     if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
       try {
         chrome.storage.local.set({ [FRAME_STEP_KEY]: next }, () => {
+          if (chrome.runtime && chrome.runtime.lastError) return;
+        });
+      } catch {
+        // Keep the local value even if persistence is unavailable.
+      }
+    }
+
+    return next;
+  }
+
+  function setPlaybackRate(value, targetVideo = null) {
+    const next = normalizePlaybackRate(value);
+    const changed = next !== playbackRate;
+    playbackRate = next;
+    hasLiveSetting = true;
+    if (targetVideo) {
+      applyPlaybackRate(targetVideo, next);
+    } else {
+      applyPlaybackRateToActiveVideo();
+    }
+    if (changed) notifySettingsChanged();
+
+    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+      try {
+        chrome.storage.local.set({ [PLAYBACK_RATE_KEY]: next }, () => {
           if (chrome.runtime && chrome.runtime.lastError) return;
         });
       } catch {
@@ -977,6 +1052,269 @@
     suppressEvent(event);
   }
 
+  let fieldPositionAutoSaveToken = 0;
+
+  function findFieldPositionSvg(target) {
+    let node = target && target.nodeType === 1 ? target : null;
+    for (let depth = 0; node && depth < 8; depth += 1) {
+      if (String(node.tagName || "").toLowerCase() === "svg") {
+        const viewBox = typeof node.getAttribute === "function" ? node.getAttribute("viewBox") : null;
+        const className =
+          typeof node.className === "string"
+            ? node.className
+            : node.className && typeof node.className.baseVal === "string"
+              ? node.className.baseVal
+              : "";
+        let ancestor = node.parentElement;
+        let hasFieldPositionText = false;
+        for (let ancestorDepth = 0; ancestor && ancestorDepth < 5; ancestorDepth += 1) {
+          const text = typeof ancestor.textContent === "string" ? ancestor.textContent : "";
+          if (/field position/i.test(text)) {
+            hasFieldPositionText = true;
+            break;
+          }
+          ancestor = ancestor.parentElement;
+        }
+        const crosshair = /cursor-crosshair/i.test(className);
+        const looksLikePitch =
+          (viewBox === "0 0 400 300" && crosshair) || (crosshair && hasFieldPositionText);
+        if (looksLikePitch) {
+          return node;
+        }
+      }
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  function findEventModalContainer(elements = null) {
+    const list =
+      elements ||
+      (document && typeof document.querySelectorAll === "function"
+        ? Array.from(document.querySelectorAll("*"))
+        : []);
+    for (const element of list) {
+      if (String(element.tagName || "").toLowerCase() !== "svg") continue;
+      const viewBox = typeof element.getAttribute === "function" ? element.getAttribute("viewBox") : null;
+      const className =
+        typeof element.className === "string"
+          ? element.className
+          : element.className && typeof element.className.baseVal === "string"
+            ? element.className.baseVal
+            : "";
+      if (viewBox !== "0 0 400 300" || !/cursor-crosshair/i.test(className)) continue;
+      let ancestor = element.parentElement;
+      for (let depth = 0; ancestor && depth < 12; depth += 1) {
+        if (ancestor === document.body || ancestor === document.documentElement) break;
+        const ancestorClass = typeof ancestor.className === "string" ? ancestor.className : "";
+        if (/w-\[min\(/.test(ancestorClass) || /bg-card/.test(ancestorClass)) return ancestor;
+        ancestor = ancestor.parentElement;
+      }
+      return element.parentElement ? element.parentElement.parentElement : null;
+    }
+    return null;
+  }
+
+  function isInsideEventModal(element) {
+    const modal = findEventModalContainer();
+    return Boolean(modal && isDescendantOf(element, modal));
+  }
+
+  function isSaveEventButton(element) {
+    if (!isButtonElement(element)) return false;
+    return /\bsave\b[\s\S]{0,24}\bevents?\b/i.test(getControlText(element));
+  }
+
+  function isElementRendered(element) {
+    if (!element || element.nodeType !== 1) return false;
+    if (element.hidden === true) return false;
+    try {
+      const rect = element.getBoundingClientRect();
+      if (rect && (rect.width <= 0 || rect.height <= 0)) return false;
+    } catch {
+      // Ignore layout failures.
+    }
+    try {
+      const view = element.ownerDocument && element.ownerDocument.defaultView;
+      const style = view && typeof view.getComputedStyle === "function" ? view.getComputedStyle(element) : null;
+      if (style && (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse")) {
+        return false;
+      }
+    } catch {
+      // Ignore style failures.
+    }
+    return true;
+  }
+
+  function findSaveEventButtonForFieldPosition(svg) {
+    let ancestor = svg ? svg.parentElement : null;
+    for (let depth = 0; ancestor && depth < 12; depth += 1) {
+      if (ancestor === document.body || ancestor === document.documentElement) break;
+      if (typeof ancestor.querySelectorAll === "function") {
+        for (const element of ancestor.querySelectorAll("*")) {
+          if (!isButtonElement(element) || !isElementRendered(element)) continue;
+          if (isSaveEventButton(element)) return element;
+        }
+      }
+      ancestor = ancestor.parentElement;
+    }
+    if (document && typeof document.querySelectorAll === "function") {
+      for (const element of document.querySelectorAll("*")) {
+        if (!isButtonElement(element) || !isElementRendered(element)) continue;
+        if (isSaveEventButton(element)) return element;
+      }
+    }
+    return null;
+  }
+
+  function scheduleFieldPositionAutoSave(svg) {
+    const token = ++fieldPositionAutoSaveToken;
+    const start = Date.now();
+    lastFieldPositionAutoSaveDebug = { status: "scheduled", timestamp: start };
+    const attempt = () => {
+      if (token !== fieldPositionAutoSaveToken) return;
+      const button = findSaveEventButtonForFieldPosition(svg);
+      if (button && !button.disabled && isElementVisible(button)) {
+        fieldPositionAutoSaveToken += 1;
+        clickElement(button);
+        lastFieldPositionAutoSaveDebug = {
+          status: "clicked",
+          button: summarizeElement(button),
+          timestamp: Date.now(),
+        };
+        return;
+      }
+      if (Date.now() - start >= 2000) {
+        lastFieldPositionAutoSaveDebug = {
+          status: button ? "timeout-disabled" : "timeout-no-button",
+          button: button ? summarizeElement(button) : null,
+          disabled: button ? Boolean(button.disabled) : null,
+          timestamp: Date.now(),
+        };
+        return;
+      }
+      const schedule = getSetTimeout();
+      if (schedule) schedule(attempt, 50);
+    };
+    const schedule = getSetTimeout();
+    if (schedule) schedule(attempt, 50);
+    else attempt();
+  }
+
+  let duelGroundAutoClickToken = 0;
+  let duelClickSequence = 0;
+  let lastAerialDuelClickSequence = 0;
+
+  function isDuelEventButton(element) {
+    if (!isButtonElement(element)) return false;
+    const text = typeof element.textContent === "string" ? element.textContent.trim() : "";
+    if (!/^duel$/i.test(text)) return false;
+    const title = typeof element.getAttribute === "function" ? element.getAttribute("title") || "" : "";
+    return /^duel\b/i.test(title) || (typeof element.getAttribute === "function" && element.getAttribute("aria-pressed") !== null);
+  }
+
+  function isDuelTypeButton(element, label) {
+    if (!isButtonElement(element)) return false;
+    const text = typeof element.textContent === "string" ? element.textContent.trim() : "";
+    if (text.toLowerCase() !== label.toLowerCase()) return false;
+    return typeof element.getAttribute === "function" && element.getAttribute("aria-pressed") !== null;
+  }
+
+  function findDuelTypeButton(duelButton, label) {
+    let ancestor = duelButton ? duelButton.parentElement : null;
+    for (let depth = 0; ancestor && depth < 12; depth += 1) {
+      if (ancestor === document.body || ancestor === document.documentElement) break;
+      if (typeof ancestor.querySelectorAll === "function") {
+        for (const element of ancestor.querySelectorAll("*")) {
+          if (!isDuelTypeButton(element, label) || !isElementRendered(element)) continue;
+          return element;
+        }
+      }
+      ancestor = ancestor.parentElement;
+    }
+    return null;
+  }
+
+  function scheduleDuelGroundAutoSelect(duelButton) {
+    const token = ++duelGroundAutoClickToken;
+    const sequence = ++duelClickSequence;
+    const start = Date.now();
+    const attempt = () => {
+      if (token !== duelGroundAutoClickToken) return;
+      if (lastAerialDuelClickSequence > sequence) return;
+      if (
+        typeof duelButton.getAttribute === "function" &&
+        duelButton.getAttribute("aria-pressed") !== "true"
+      ) {
+        return;
+      }
+      const groundButton = findDuelTypeButton(duelButton, "Ground");
+      if (groundButton) {
+        if (
+          typeof groundButton.getAttribute === "function" &&
+          groundButton.getAttribute("aria-pressed") === "true"
+        ) {
+          return;
+        }
+        if (!groundButton.disabled && isElementVisible(groundButton)) {
+          duelGroundAutoClickToken += 1;
+          clickElement(groundButton);
+          return;
+        }
+      }
+      if (Date.now() - start >= 2000) return;
+      const schedule = getSetTimeout();
+      if (schedule) schedule(attempt, 50);
+    };
+    const schedule = getSetTimeout();
+    if (schedule) schedule(attempt, 50);
+    else attempt();
+  }
+
+  let setPiecePassAutoClickToken = 0;
+  let setPieceClickSequence = 0;
+  let lastPassesClickSequence = 0;
+
+  function isSetPiecePassButton(element) {
+    return isDuelTypeButton(element, "Corner") || isDuelTypeButton(element, "Throw In");
+  }
+
+  function schedulePassesAutoSelect(sourceButton) {
+    const token = ++setPiecePassAutoClickToken;
+    const sequence = ++setPieceClickSequence;
+    const start = Date.now();
+    const attempt = () => {
+      if (token !== setPiecePassAutoClickToken) return;
+      if (lastPassesClickSequence > sequence) return;
+      if (
+        typeof sourceButton.getAttribute === "function" &&
+        sourceButton.getAttribute("aria-pressed") !== "true"
+      ) {
+        return;
+      }
+      const passesButton = findDuelTypeButton(sourceButton, "Passes");
+      if (passesButton) {
+        if (
+          typeof passesButton.getAttribute === "function" &&
+          passesButton.getAttribute("aria-pressed") === "true"
+        ) {
+          return;
+        }
+        if (!passesButton.disabled && isElementVisible(passesButton)) {
+          setPiecePassAutoClickToken += 1;
+          clickElement(passesButton);
+          return;
+        }
+      }
+      if (Date.now() - start >= 2000) return;
+      const schedule = getSetTimeout();
+      if (schedule) schedule(attempt, 50);
+    };
+    const schedule = getSetTimeout();
+    if (schedule) schedule(attempt, 50);
+    else attempt();
+  }
+
   function handleClick(event) {
     if (enabled) {
       try {
@@ -992,7 +1330,7 @@
           }
           node = node.parentElement;
         }
-        if (button && isEventPlayButton(button)) {
+        if (button && isEventPlayButton(button) && !isInsideEventModal(button)) {
           let video = null;
           try {
             video = findActiveVideo();
@@ -1001,9 +1339,16 @@
           }
           setEventAnchor(button);
           refreshEventHighlight(video);
+          scheduleRememberEventTimestampForElement(button, video);
         }
+        const fieldPositionSvg = findFieldPositionSvg(target);
+        if (fieldPositionSvg) scheduleFieldPositionAutoSave(fieldPositionSvg);
+        if (button && isDuelEventButton(button)) scheduleDuelGroundAutoSelect(button);
+        if (button && isDuelTypeButton(button, "Aerial")) lastAerialDuelClickSequence = ++duelClickSequence;
+        if (button && isSetPiecePassButton(button)) schedulePassesAutoSelect(button);
+        if (button && isDuelTypeButton(button, "Passes")) lastPassesClickSequence = ++setPieceClickSequence;
       } catch {
-        // Anchor tracking is best-effort.
+        // Anchor tracking, field-position auto-save, and Duel auto-select are best-effort.
       }
     }
     if (!panSuppressClick) return;
@@ -1221,6 +1566,12 @@
         if (Date.now() - seekAt > 300) {
           playbackActivity.set(target, Date.now());
         }
+      }
+      if (
+        playbackRate !== DEFAULT_PLAYBACK_RATE &&
+        (event.type === "play" || event.type === "playing" || event.type === "loadeddata")
+      ) {
+        applyPlaybackRate(target, playbackRate);
       }
       if (event.type !== "loadeddata") lastActiveVideo = target;
       if (
@@ -1639,6 +1990,10 @@
       if (EDIT_BUTTON_PATTERN.test(controlDescriptor) || DELETE_BUTTON_PATTERN.test(controlDescriptor)) continue;
       seen.add(match.playButton);
       const panel = findEventPanel(match.playButton) || findEventPanel(editButton);
+      const playRow = findEventIndexRow(match.playButton) || match.row;
+      const playMarked = PLAY_MARKER_PATTERN.test(getElementDescriptor(match.playButton, true));
+      const playTimestamp = getEventTimestamp(match.playButton, panel, playRow);
+      if (!playMarked && playTimestamp === null && !findEventIndexRow(match.playButton)) continue;
       matches.push({
         element: match.playButton,
         row: findEventRowContainer(match.row, panel),
@@ -1673,6 +2028,7 @@
     if (EXCLUDED_EVENT_BUTTON_PATTERN.test(controlDescriptor)) return false;
     const text = typeof button.textContent === "string" ? button.textContent.trim() : "";
     if (/^(play|pause)\s+all$/i.test(text)) return false;
+    if (UTILITY_TEXT_PATTERN.test(text)) return false;
     const descriptor = getElementDescriptor(button, true);
     const panel = findEventPanel(button);
     const eventIndexRow = findEventIndexRow(button);
@@ -1698,24 +2054,86 @@
     return false;
   }
 
+  function getEventTimestampKey(row, element) {
+    if (row && typeof row.getAttribute === "function") {
+      const rowIndex = row.getAttribute("data-event-index");
+      if (rowIndex !== null && rowIndex !== undefined && rowIndex !== "") return `row:${rowIndex}`;
+    }
+    return element || null;
+  }
+
+  function getLearnedEventTimestamp(row, element, parsedTimestamp) {
+    const key = getEventTimestampKey(row, element);
+    if (!key) return parsedTimestamp;
+    const record = learnedEventTimestamps.get(key);
+    if (!record) return parsedTimestamp;
+    if (record.parsedTimestamp !== parsedTimestamp) {
+      learnedEventTimestamps.delete(key);
+      return parsedTimestamp;
+    }
+    return record.timestamp;
+  }
+
+  function isTimeNearAnyEventTimestamp(candidates, time) {
+    for (const candidate of candidates) {
+      const timestamp = candidate.displayTimestamp !== undefined ? candidate.displayTimestamp : candidate.timestamp;
+      if (timestamp !== null && Math.abs(timestamp - time) <= EVENT_CURRENT_ROW_TOLERANCE) return true;
+    }
+    return false;
+  }
+
+  function rememberEventTimestampForCandidate(candidate, video) {
+    if (!candidate || !video || !Number.isFinite(video.currentTime)) return;
+    const key = getEventTimestampKey(candidate.row, candidate.element);
+    if (!key) return;
+    const parsedTimestamp = candidate.displayTimestamp !== undefined ? candidate.displayTimestamp : candidate.timestamp;
+    const afterTime = video.currentTime;
+    if (parsedTimestamp !== null && Math.abs(afterTime - parsedTimestamp) <= EVENT_CURRENT_ROW_TOLERANCE) return;
+    if (isTimeNearAnyEventTimestamp(getEventCandidates(), afterTime)) return;
+    learnedEventTimestamps.set(key, { timestamp: afterTime, parsedTimestamp });
+  }
+
+  function scheduleRememberEventTimestampForElement(element, video) {
+    if (!element || !video || !Number.isFinite(video.currentTime)) return;
+    const schedule = getSetTimeout();
+    const record = () => {
+      if (!video || !Number.isFinite(video.currentTime)) return;
+      const row = findEventIndexRow(element);
+      const panel = findEventPanel(element);
+      const parsedTimestamp = getEventTimestamp(element, panel, row);
+      if (parsedTimestamp !== null && Math.abs(video.currentTime - parsedTimestamp) <= EVENT_CURRENT_ROW_TOLERANCE) return;
+      if (isTimeNearAnyEventTimestamp(getEventCandidates(), video.currentTime)) return;
+      const key = getEventTimestampKey(row, element);
+      if (!key) return;
+      learnedEventTimestamps.set(key, { timestamp: video.currentTime, parsedTimestamp });
+      refreshEventHighlight(video);
+    };
+    if (schedule) schedule(record, 80);
+    else record();
+  }
+
   function getEventCandidates() {
     const candidates = [];
     if (!document || typeof document.querySelectorAll !== "function") return candidates;
     const allElements = Array.from(document.querySelectorAll("*"));
     const indexMap = new Map();
     for (let index = 0; index < allElements.length; index += 1) indexMap.set(allElements[index], index);
+    const eventModal = findEventModalContainer(allElements);
 
     const actionPlays = findActionPlayButtons();
     const structuralElements = new Set(actionPlays.map((match) => match.element));
     const structuralRows = actionPlays.map((match) => match.row).filter(Boolean);
     for (const match of actionPlays) {
+      if (eventModal && isDescendantOf(match.element, eventModal)) continue;
       const panel = findEventPanel(match.element);
       const row = findEventIndexRow(match.element) || match.row;
+      const parsedTimestamp = getEventTimestamp(match.element, panel, row);
       candidates.push({
         element: match.element,
         panel,
         row,
-        timestamp: getEventTimestamp(match.element, panel, row),
+        timestamp: getLearnedEventTimestamp(row, match.element, parsedTimestamp),
+        displayTimestamp: parsedTimestamp,
         editButton: match.editButton || findEditButtonForCandidate(match.element, row, panel),
         deleteButton: match.deleteButton || findDeleteButtonForCandidate(match.element, row, panel),
       });
@@ -1724,6 +2142,7 @@
     for (const element of allElements) {
       if (!isButtonElement(element)) continue;
       if (structuralElements.has(element)) continue;
+      if (eventModal && isDescendantOf(element, eventModal)) continue;
       if (!isEventPlayButton(element)) continue;
       const panel = findEventPanel(element);
       const row = findEventIndexRow(element) || findEventRowContainer(element.parentElement, panel);
@@ -1735,11 +2154,13 @@
           (candidateRow && typeof candidateRow.contains === "function" && candidateRow.contains(structuralRow))
       );
       if (overlapsStructuralRow) continue;
+      const parsedTimestamp = getEventTimestamp(element, panel, candidateRow);
       candidates.push({
         element,
         panel,
         row: candidateRow,
-        timestamp: getEventTimestamp(element, panel, candidateRow),
+        timestamp: getLearnedEventTimestamp(candidateRow, element, parsedTimestamp),
+        displayTimestamp: parsedTimestamp,
         editButton: findEditButtonForCandidate(element, candidateRow, panel),
         deleteButton: findDeleteButtonForCandidate(element, candidateRow, panel),
       });
@@ -2332,7 +2753,9 @@
     if (!item) return;
     const description = candidate ? getEventDescription(candidate) : "";
     item.description.textContent = description;
-    const timestamp = candidate ? formatEventTimestamp(candidate.timestamp) : "";
+    const displayTimestamp =
+      candidate && candidate.displayTimestamp !== undefined ? candidate.displayTimestamp : candidate ? candidate.timestamp : null;
+    const timestamp = candidate ? formatEventTimestamp(displayTimestamp) : "";
     item.timestamp.textContent = timestamp;
     item.timestamp.hidden = !timestamp;
   }
@@ -2649,6 +3072,7 @@
             ? candidate.row.getAttribute("data-event-index")
             : null,
         timestamp: candidate.timestamp,
+        displayTimestamp: candidate.displayTimestamp,
         editButton: summarizeElement(candidate.editButton),
         deleteButton: summarizeElement(candidate.deleteButton),
         active: isCandidateActive(candidate.element, candidate.panel) || isRowActive(candidate.row, candidate.panel),
@@ -2656,6 +3080,7 @@
       lastNavigation: lastEventNavigationDebug,
       lastEdit: lastEventEditDebug,
       lastDelete: lastEventDeleteDebug,
+      lastFieldPositionAutoSave: lastFieldPositionAutoSaveDebug,
       loadMore: lastEventLoadMoreDebug,
       pendingLoadMore: pendingEventLoad
         ? { previousCount: pendingEventLoad.previousCount, attempts: pendingEventLoad.attempts }
@@ -2778,6 +3203,7 @@
         clickedElement = candidates[targetIndex].element;
         setEventAnchor(clickedElement);
         clickElement(clickedElement);
+        rememberEventTimestampForCandidate(candidates[targetIndex], video);
         refreshEventHighlight(video);
       }
       refreshEventHighlight(video);
@@ -2892,6 +3318,9 @@
     setSeekSeconds,
     getFrameStepFrames: () => frameStepFrames,
     setFrameStepFrames,
+    getPlaybackRate: () => playbackRate,
+    setPlaybackRate,
+    applyPlaybackRate,
     isEnabled: () => enabled,
     setEnabled,
     onSettingsChanged,

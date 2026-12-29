@@ -85,7 +85,19 @@ test("creates a bottom control bar overlay and hides native controls", () => {
     seekSelect.children.map((option) => option.textContent),
     ["1s", "3s", "5s", "10s"]
   );
-  assert.equal(harness.getSelects(bar).length, 2);
+
+  const speedSelect = harness.getSelectByLabel(bar, "Playback speed");
+  assert.ok(speedSelect);
+  assert.equal(speedSelect.value, "1");
+  assert.deepEqual(
+    speedSelect.children.map((option) => option.value),
+    ["1", "1.1", "1.15", "1.2", "1.25"]
+  );
+  assert.deepEqual(
+    speedSelect.children.map((option) => option.textContent),
+    ["1x", "1.1x", "1.15x", "1.2x", "1.25x"]
+  );
+  assert.equal(harness.getSelects(bar).length, 3);
 });
 
 test("replaces detected original player controls at their exact position and restores them when disabled", () => {
@@ -777,6 +789,38 @@ test("seek interval select in the bar updates settings, labels, and seeking", ()
   harness.fakeChrome.setValue("seekSeconds", 10);
   assert.equal(select.value, "10");
   assert.equal(select.title, "Seek interval: 10 seconds");
+});
+
+test("playback speed select in the bar updates settings and video playbackRate", () => {
+  const { video, harness, bar } = setup({
+    currentTime: 30,
+    duration: 60,
+    store: { playbackRate: 1 },
+  });
+  const select = harness.getSelectByLabel(bar, "Playback speed");
+  assert.ok(select);
+  assert.equal(select.value, "1");
+  assert.equal(select.title, "Playback speed: 1x");
+
+  const changeEvent = harness.changeSelect(select, "1.25");
+  assert.equal(changeEvent.propagationStopped, true);
+  assert.equal(harness.fakeChrome.store.playbackRate, 1.25);
+  assert.equal(harness.sandbox.CustomVideoControlsApp.getPlaybackRate(), 1.25);
+  assert.equal(video.playbackRate, 1.25);
+  assert.equal(select.value, "1.25");
+  assert.equal(select.title, "Playback speed: 1.25x");
+  assert.equal(select.blurCalls, 1);
+
+  harness.changeSelect(select, "9");
+  assert.equal(harness.fakeChrome.store.playbackRate, 1);
+  assert.equal(video.playbackRate, 1);
+  assert.equal(select.value, "1");
+  assert.equal(select.title, "Playback speed: 1x");
+
+  harness.fakeChrome.setValue("playbackRate", 1.15);
+  assert.equal(video.playbackRate, 1.15);
+  assert.equal(select.value, "1.15");
+  assert.equal(select.title, "Playback speed: 1.15x");
 });
 
 test("frame stepping pauses playback before seeking", () => {

@@ -232,12 +232,13 @@ class FakeDocument extends FakeEventTarget {
 
 class FakeVideo extends FakeElement {
   constructor(ownerDocument, props = {}) {
-    const { currentTime = 0, duration = 60, paused = true, ended = false, ...rest } = props;
+    const { currentTime = 0, duration = 60, paused = true, ended = false, playbackRate = 1, ...rest } = props;
     super("VIDEO", ownerDocument, rest);
     this._currentTime = currentTime;
     this.duration = duration;
     this.paused = paused;
     this.ended = ended;
+    this.playbackRate = playbackRate;
     this.playCalls = 0;
     this.pauseCalls = 0;
     this.playShouldReject = false;
@@ -464,6 +465,7 @@ function createPopupDocument() {
   const elements = {
     "seek-interval": new FakePopupElement("seek-interval", { value: "5" }),
     "frame-step": new FakePopupElement("frame-step", { value: "1" }),
+    "playback-rate": new FakePopupElement("playback-rate", { value: "1" }),
     "enabled-toggle": new FakePopupElement("enabled-toggle", { checked: true }),
     "enabled-state": new FakePopupElement("enabled-state", { textContent: "On" }),
     status: new FakePopupElement("status"),
@@ -471,6 +473,7 @@ function createPopupDocument() {
     "forward-detail": new FakePopupElement("forward-detail"),
     "interval-help": new FakePopupElement("interval-help"),
     "frame-help": new FakePopupElement("frame-help"),
+    "speed-help": new FakePopupElement("speed-help"),
     "frame-back-detail": new FakePopupElement("frame-back-detail"),
     "frame-forward-detail": new FakePopupElement("frame-forward-detail"),
   };

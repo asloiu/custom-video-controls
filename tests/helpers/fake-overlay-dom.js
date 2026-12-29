@@ -75,6 +75,7 @@ class FakeOverlayElement extends FakeEventTarget {
     this.duration = 60;
     this.playCalls = 0;
     this.pauseCalls = 0;
+    this.blurCalls = 0;
     this.playShouldReject = false;
     this.role = null;
     this.isContentEditable = false;
@@ -96,6 +97,10 @@ class FakeOverlayElement extends FakeEventTarget {
 
   get className() {
     return Array.from(this.classList.values).join(" ");
+  }
+
+  blur() {
+    this.blurCalls += 1;
   }
 
   setAttribute(name, value) {

@@ -74,6 +74,26 @@
         <p id="frame-help" class="help">Frame buttons and the frame selector on the video bar step by 1 frame.</p>
       </section>
 
+      <section class="panel" aria-labelledby="speed-label">
+        <div class="panel-heading">
+          <label id="speed-label" for="playback-rate">Playback speed</label>
+          <span class="hint" aria-hidden="true">On-video bar</span>
+        </div>
+        <div class="select-wrap">
+          <select id="playback-rate" aria-describedby="speed-help">
+            <option value="1" selected>1x</option>
+            <option value="1.1">1.1x</option>
+            <option value="1.15">1.15x</option>
+            <option value="1.2">1.2x</option>
+            <option value="1.25">1.25x</option>
+          </select>
+          <svg class="chevron" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <path d="M5.5 7.5 10 12l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </div>
+        <p id="speed-help" class="help">Playback speed is 1x. The same speed selector is available on the video bar.</p>
+      </section>
+
       <section class="shortcuts" aria-labelledby="shortcuts-title">
         <div class="section-heading">
           <h2 id="shortcuts-title">Shortcuts</h2>

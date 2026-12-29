@@ -11,6 +11,9 @@
     FRAME_STEP_KEY,
     DEFAULT_FRAME_STEP,
     normalizeFrameStep,
+    PLAYBACK_RATE_KEY,
+    DEFAULT_PLAYBACK_RATE,
+    normalizePlaybackRate,
     ENABLED_KEY,
     DEFAULT_ENABLED,
     normalizeEnabled,
@@ -18,6 +21,7 @@
 
   const seekSelect = document.getElementById("seek-interval");
   const frameSelect = document.getElementById("frame-step");
+  const speedSelect = document.getElementById("playback-rate");
   const enabledToggle = document.getElementById("enabled-toggle");
   const enabledState = document.getElementById("enabled-state");
   const status = document.getElementById("status");
@@ -25,6 +29,7 @@
   const forwardDetail = document.getElementById("forward-detail");
   const intervalHelp = document.getElementById("interval-help");
   const frameHelp = document.getElementById("frame-help");
+  const speedHelp = document.getElementById("speed-help");
   const frameBackDetail = document.getElementById("frame-back-detail");
   const frameForwardDetail = document.getElementById("frame-forward-detail");
 
@@ -32,6 +37,7 @@
 
   let currentSeek = DEFAULT_SEEK_SECONDS;
   let currentFrameStep = DEFAULT_FRAME_STEP;
+  let currentPlaybackRate = DEFAULT_PLAYBACK_RATE;
   let currentEnabled = DEFAULT_ENABLED;
   let statusTimer = null;
 
@@ -41,6 +47,10 @@
 
   function formatFrames(frames) {
     return `${frames} ${frames === 1 ? "frame" : "frames"}`;
+  }
+
+  function formatRate(rate) {
+    return `${rate}x`;
   }
 
   function updateSeekDetails(seconds) {
@@ -59,6 +69,10 @@
     if (frameForwardDetail) frameForwardDetail.textContent = `Next event · Forward ${frameText} fallback`;
     if (rewindDetail) rewindDetail.textContent = `Back ${seek} playing · ${frameText} paused`;
     if (forwardDetail) forwardDetail.textContent = `Forward ${seek} playing · ${frameText} paused`;
+  }
+
+  function updateSpeedDetails(rate) {
+    if (speedHelp) speedHelp.textContent = `Playback speed is ${formatRate(rate)}. The same speed selector is available on the video bar.`;
   }
 
   function updateEnabledDetails(isEnabled) {
@@ -95,6 +109,7 @@
       const defaults = {
         seekSeconds: DEFAULT_SEEK_SECONDS,
         frameStepFrames: DEFAULT_FRAME_STEP,
+        playbackRate: DEFAULT_PLAYBACK_RATE,
         enabled: DEFAULT_ENABLED,
       };
 
@@ -108,6 +123,7 @@
           {
             [STORAGE_KEY]: DEFAULT_SEEK_SECONDS,
             [FRAME_STEP_KEY]: DEFAULT_FRAME_STEP,
+            [PLAYBACK_RATE_KEY]: DEFAULT_PLAYBACK_RATE,
             [ENABLED_KEY]: DEFAULT_ENABLED,
           },
           (result) => {
@@ -118,6 +134,9 @@
             resolve({
               seekSeconds: normalizeSeekSeconds(result ? result[STORAGE_KEY] : DEFAULT_SEEK_SECONDS),
               frameStepFrames: normalizeFrameStep(result ? result[FRAME_STEP_KEY] : DEFAULT_FRAME_STEP),
+              playbackRate: normalizePlaybackRate(
+                result ? result[PLAYBACK_RATE_KEY] : DEFAULT_PLAYBACK_RATE
+              ),
               enabled: normalizeEnabled(result ? result[ENABLED_KEY] : DEFAULT_ENABLED),
             });
           }
@@ -152,12 +171,14 @@
   async function init() {
     seekSelect.disabled = true;
     if (frameSelect) frameSelect.disabled = true;
+    if (speedSelect) speedSelect.disabled = true;
     if (enabledToggle) enabledToggle.disabled = true;
 
     try {
       const stored = await getStoredSettings();
       currentSeek = stored.seekSeconds;
       currentFrameStep = stored.frameStepFrames;
+      currentPlaybackRate = stored.playbackRate;
       currentEnabled = stored.enabled;
 
       seekSelect.value = String(currentSeek);
@@ -168,10 +189,16 @@
         updateFrameDetails(currentFrameStep);
       }
 
+      if (speedSelect) {
+        speedSelect.value = String(currentPlaybackRate);
+        updateSpeedDetails(currentPlaybackRate);
+      }
+
       updateEnabledDetails(currentEnabled);
     } finally {
       seekSelect.disabled = false;
       if (frameSelect) frameSelect.disabled = false;
+      if (speedSelect) speedSelect.disabled = false;
       if (enabledToggle) enabledToggle.disabled = false;
     }
   }
@@ -239,6 +266,29 @@
         showStatus("Couldn't save", true);
       } finally {
         frameSelect.disabled = false;
+      }
+    });
+  }
+
+  if (speedSelect) {
+    speedSelect.addEventListener("change", async () => {
+      const nextValue = normalizePlaybackRate(speedSelect.value);
+      const previousValue = currentPlaybackRate;
+
+      speedSelect.value = String(nextValue);
+      updateSpeedDetails(nextValue);
+      speedSelect.disabled = true;
+
+      try {
+        await saveSetting(PLAYBACK_RATE_KEY, nextValue);
+        currentPlaybackRate = nextValue;
+        showStatus("Saved", false);
+      } catch {
+        speedSelect.value = String(previousValue);
+        updateSpeedDetails(previousValue);
+        showStatus("Couldn't save", true);
+      } finally {
+        speedSelect.disabled = false;
       }
     });
   }

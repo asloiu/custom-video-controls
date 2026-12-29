@@ -282,6 +282,77 @@ test("reverts the frame step when saving fails", async () => {
   assert.equal(status.classList.contains("is-error"), true);
 });
 
+test("loads the default 1x playback speed and updates its help text", async () => {
+  const harness = createPopupHarness();
+  await flushPromises();
+
+  const select = harness.elements["playback-rate"];
+  assert.equal(select.value, "1");
+  assert.equal(select.disabled, false);
+  assert.equal(
+    harness.elements["speed-help"].textContent,
+    "Playback speed is 1x. The same speed selector is available on the video bar."
+  );
+});
+
+test("loads a stored playback speed and normalizes invalid values", async () => {
+  const storedHarness = createPopupHarness({ store: { playbackRate: 1.15 } });
+  await flushPromises();
+  assert.equal(storedHarness.elements["playback-rate"].value, "1.15");
+  assert.equal(
+    storedHarness.elements["speed-help"].textContent,
+    "Playback speed is 1.15x. The same speed selector is available on the video bar."
+  );
+
+  const invalidHarness = createPopupHarness({ store: { playbackRate: 2 } });
+  await flushPromises();
+  assert.equal(invalidHarness.elements["playback-rate"].value, "1");
+});
+
+test("saves a new playback speed and updates its help text", async () => {
+  const harness = createPopupHarness();
+  await flushPromises();
+
+  const select = harness.elements["playback-rate"];
+  const status = harness.elements.status;
+
+  select.value = "1.25";
+  await select.dispatchEvent("change");
+  await flushPromises();
+
+  assert.equal(harness.fakeChrome.store.playbackRate, 1.25);
+  assert.equal(select.value, "1.25");
+  assert.equal(select.disabled, false);
+  assert.equal(
+    harness.elements["speed-help"].textContent,
+    "Playback speed is 1.25x. The same speed selector is available on the video bar."
+  );
+  assert.equal(status.textContent, "Saved");
+  assert.equal(status.classList.contains("is-visible"), true);
+});
+
+test("reverts the playback speed when saving fails", async () => {
+  const harness = createPopupHarness({ store: { playbackRate: 1.1 }, failSet: true });
+  await flushPromises();
+
+  const select = harness.elements["playback-rate"];
+  const status = harness.elements.status;
+
+  select.value = "1.2";
+  await select.dispatchEvent("change");
+  await flushPromises();
+
+  assert.equal(harness.fakeChrome.store.playbackRate, 1.1);
+  assert.equal(select.value, "1.1");
+  assert.equal(select.disabled, false);
+  assert.equal(
+    harness.elements["speed-help"].textContent,
+    "Playback speed is 1.1x. The same speed selector is available on the video bar."
+  );
+  assert.equal(status.textContent, "Couldn't save");
+  assert.equal(status.classList.contains("is-error"), true);
+});
+
 test("loads the default enabled state and updates the toggle", async () => {
   const harness = createPopupHarness();
   await flushPromises();
